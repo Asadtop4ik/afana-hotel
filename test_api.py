@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from hotel_booking.api import CountingReservationStore, Stats, create_app
 from hotel_booking.api_cache import AvailabilityCache
+from hotel_booking.api_retry import with_backoff
 from hotel_booking.notifications import Confirmation
 from hotel_booking.notifications.internal import EmailNotificationSender, QueuedNotificationSender
 from hotel_booking.reservations import BookingService, DateRange, Guest, OverlapRejected, Reservation
@@ -244,3 +245,41 @@ class SafeRetryTests(unittest.TestCase):
         self.assertEqual('{"title":"IdempotencyKeyReused","status":422,'
                          '"detail":"This key was used for a different request."}', reused.text)
         self.assertEqual(1, store.count(), "the reused key booked nothing")
+
+    def test_the_retry_helper_stops_at_its_deadline(self) -> None:
+        attempts = 0
+        slept = 0
+        clock = 0
+        attempt_ms = 0  # how long one attempt takes to fail
+
+        def operation() -> str:
+            nonlocal attempts, clock
+            attempts += 1
+            clock += attempt_ms
+            raise RuntimeError("the server never answered")
+
+        def sleep(ms: int) -> None:
+            nonlocal slept, clock
+            slept += ms
+            clock += ms
+
+        # Always fails, so only the deadline can end this. The waits are fixed at the ceiling and
+        # the sleeping is counted rather than done, so the test is fast and its result is exact.
+        # The clock is fake too: sleeping moves it on, and the attempts here take no time.
+        with self.assertRaises(RuntimeError) as failure:
+            with_backoff(operation, deadline_ms=1000, wait=lambda ceiling: ceiling, sleep=sleep,
+                         now=lambda: clock)
+
+        self.assertEqual("the server never answered", str(failure.exception))
+        self.assertEqual(4, attempts, "waits of 100, 200, 400 fit in 1000 ms; the 800 after the fourth does not")
+        self.assertEqual(700, slept, "100 + 200 + 400, and then it stopped")
+
+        # Now each attempt takes 300 ms to fail. This is the case a deadline that counted only the
+        # sleeping would get wrong: it would make 4 attempts and run to 1900 ms.
+        attempts, slept, clock, attempt_ms = 0, 0, 0, 300
+        with self.assertRaises(RuntimeError):
+            with_backoff(operation, deadline_ms=1000, wait=lambda ceiling: ceiling, sleep=sleep,
+                         now=lambda: clock)
+
+        self.assertEqual(3, attempts, "ends at 300, 700, 1200; at 1200 the 400 ms wait would pass 1000 ms")
+        self.assertEqual(300, slept, "100 + 200, and then it stopped")

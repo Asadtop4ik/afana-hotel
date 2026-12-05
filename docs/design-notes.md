@@ -421,3 +421,21 @@ instance; today adds ADR-005 beside it.
   still two reservations (R101, R102), and the key still names R101.
 - docs/openapi.yaml 1.3.0: the optional `Idempotency-Key` header and the `422` on POST /reservations; `IdempotencyKeyReused`
   added to the Problem title enum (GET /openapi.yaml serves it).
+
+## Step 6 · Retry without a storm
+- `hotel_booking/api_retry.py`: `with_backoff(operation, deadline_ms, wait, sleep, now)` - ceiling from `BASE_MS = 100` doubling to
+  `CEILING_MS = 3200`, each wait `random.randint(0, ceiling)` (full jitter), the clock (`time.monotonic`) started before the first
+  attempt, and it stops - re-raising the last failure - when the next wait would end past the deadline.
+- Test `test_the_retry_helper_stops_at_its_deadline` (fake clock, waits fixed at the ceiling): deadline 1000 ms → 4 attempts,
+  700 ms slept; with attempts that take 300 ms to fail → 3 attempts, 300 ms slept. `Ran 22 tests ... OK`, `Contracts: 3 kept, 0 broken.`
+- Used for real (a scratch client, not in the repo): Lina books R7 20-22 Nov with `k-lina-r7`, httpx timeout 1.5 s per attempt,
+  deadline 10 s, app with `HOTEL_SLOW_STEP=2`:
+  `attempt 1 at 0.00 s: no answer in 1.5 s (timeout)`, `waiting 62 ms (full jitter)`,
+  `attempt 2 at 1.61 s: 201 {"id":"R103",...} (answered at 2.10 s)` - the retry waited on the key for the first attempt's transaction
+  and got its booking. psql: one R103 for Lina, key `k-lina-r7 | R103`. A blind retry without the key would have been 409.
+- With the app stopped, deadline 2000 ms: `gave up after 6 attempts and 1592 ms with ConnectError: [Errno 111] Connection refused` -
+  it stops instead of retrying forever.
+- Three clients' first four waits with full jitter: A `[60, 82, 352, 722]`, B `[74, 173, 203, 191]`, C `[24, 44, 259, 799]` - no two
+  come back together, which is the whole point; without jitter all three would arrive at 100, 300, 700 and 1500 ms.
+- Only the caller retries: the app itself never retries a request, and httpx does not retry by default, so one logical booking is at most
+  the attempts `with_backoff` makes - no layer multiplies them. The one retry inside the app is the deadlocked INSERT (once, Step 4).
