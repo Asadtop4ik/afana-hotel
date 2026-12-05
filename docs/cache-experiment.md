@@ -119,3 +119,36 @@ FAILED (failures=1)
 ```
 
 The line was put back: 14 tests OK again.
+
+## Hot key and the next bottleneck (Step 7)
+
+The New Year search, measured the same way:
+
+```
+.venv/bin/python tools/measure.py 2026-12-31 2027-01-02
+1000 searches for 2026-12-31 to 2027-01-02
+Average: 2.3 ms
+p95: 2.7 ms
+Total: 2.3 s
+GET /stats difference: {"searches":1000,"databaseQueries":2,"cacheHits":999,"cacheMisses":1}
+```
+
+`redis-cli KEYS "availability:*"` then listed one key per stay searched, all on version 1, plus the version itself
+(and the unreachable v0 copy from Step 6, not yet expired):
+`availability:v1:2026-12-31:2027-01-02`, `availability:v1:2026-11-12:2026-11-14`, `availability:v0:2026-11-12:2026-11-14`, `availability:version`.
+
+Then one New Year booking (a copy of maya-r7.json with Nora, R8, 2026-12-31 → 2027-01-02) → `201 R102`,
+one search for 31 Dec–2 Jan → R7 only, and `KEYS` again: `availability:v2:2026-12-31:2027-01-02` next to the old
+`availability:v1:2026-12-31:2027-01-02`; `GET availability:version` → 2. The v1 copy is never read again and Redis
+drops it when its 30 seconds are over.
+
+- New Year: everyone searches 31 Dec–2 Jan, so one key answers almost every search:
+  `availability:v{version}:2026-12-31:2027-01-02`. That is a hot key: even with Redis on several servers,
+  one key lives on one of them, so that one server does most of the work. Fixes for later: a short copy
+  inside each app instance, or several copies of the key.
+- Every booking raises the version, so in a busy sale each booking throws that copy (and every other copy) away,
+  and the next search asks PostgreSQL again. The busier the sale, the lower the hit rate.
+- Searches now cost Redis, not PostgreSQL: 2 queries per 1,000 searches instead of 2,000. What is left for
+  PostgreSQL is mostly POST /reservations: 3 questions per booking (has_overlap, count, save), and they must be
+  exact. That is the next bottleneck. And two bookings for R7 at the same moment can still both pass the check
+  (`main.py --race` still double-books): P09 fixes that in PostgreSQL.
