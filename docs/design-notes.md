@@ -178,3 +178,9 @@ PostgreSQL is left running (`afana-hotel-db-1`, host port 15432, volume `afana-h
 # P08 design notes
 
 Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contracts: 3 kept, 0 broken.`). Today answers the two open lines of docs/capacity.md "To measure later": the p95 of 1,000 searches and the database queries per search.
+
+## Measure without a cache (Step 1)
+- `GET /stats` answers four counters (`Stats` in api.py, a lock around every `+= 1`, since uvicorn runs sync endpoints on a thread pool).
+- `CountingReservationStore` wraps the PostgreSQL store inside the unit of work (the P04 decorator idea): each call of the five store promises is one question to PostgreSQL. BookingService did not change.
+- After the app started: `{"searches":0,...}`; one curl search → `{"searches":1,"databaseQueries":2,"cacheHits":0,"cacheMisses":0}`.
+- `tools/measure.py`: 1,000 searches → average 4.4 ms, p95 4.9 ms, total 4.4 s, `{"searches":1000,"databaseQueries":2000,"cacheHits":0,"cacheMisses":0}` (docs/cache-experiment.md). Checks still `Ran 12 tests ... OK` and `Contracts: 3 kept`.
