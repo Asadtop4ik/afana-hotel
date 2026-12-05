@@ -275,3 +275,10 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 ## Step 6 · Optimistic version checking
 - Reset (`UPDATE room_booking_guard SET version = 0;`, Step 5's R101 deleted). Two sessions, no lock: both read version 0, Omar's `UPDATE ... WHERE version = 0` matched 1 row and he inserted R102; Maya's matched **0 rows** (no error), she rolled back, re-read version 1 and overlap 1, and was refused. Nobody waited (slowest statement 1.9 ms); the loser did its work twice. Repeated in plain psql: A printed `UPDATE 0`, then 1 and 1 after the retry.
 - The retry re-reads everything, including the overlap check, and is limited (3 attempts in my script): an unlimited retry loop turns a busy moment into an outage.
+
+## Step 7 · Teach the database the rule
+- The table no longer held a double booking (Steps 5 and 6 had cleared it), so I re-created Step 1's state first: reservations reset, both instances with `HOTEL_SLOW_STEP=1`, `race_http.py http://localhost:5081` → R101 and R102 both `201`, both Confirmed.
+- 7.3 first, before btree_gist: `ERROR:  data type text has no default operator class for access method "gist"`. After `CREATE EXTENSION IF NOT EXISTS btree_gist;`: `ERROR:  could not create exclusion constraint "reservations_no_overlap"` / `DETAIL:  Key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)) conflicts with key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)).`
+- 7.2 `UPDATE reservations SET status = 'Cancelled' WHERE id = 'R102';` → `UPDATE 1`; the same ALTER TABLE → `ALTER TABLE`. `\d reservations` lists `"reservations_no_overlap" EXCLUDE USING gist (room WITH =, daterange(check_in, check_out, '[)'::text) WITH &&) WHERE (status = 'Confirmed'::text)`.
+- `DROP TABLE room_booking_guard;` → `DROP TABLE` (the constraint needs no row to lock).
+- 7.4 db/init.sql: btree_gist first, the named constraint inside `CREATE TABLE reservations`, the sequence. Checked on a throwaway database (`CREATE DATABASE init_check`, `psql -v ON_ERROR_STOP=1 < db/init.sql`, then dropped): the table has the constraint and `nextval` gives 101.
