@@ -198,3 +198,6 @@ Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contr
 
 ## Measure with the cache (Step 4)
 - `redis-cli FLUSHALL` → `OK`, then the same 1,000 searches → `{"searches":1000,"databaseQueries":2,"cacheHits":999,"cacheMisses":1}`, average 2.4 ms, p95 2.7 ms (no cache: 4.4 ms, 4.9 ms). Both meet S1 (p95 ≤ 1 s); the cache removes 1,998 of 2,000 queries.
+
+## Cache rule
+Booking never reads the cache: POST /reservations and DELETE /reservations/{id} always ask PostgreSQL, the source of truth. Seen in Step 5: a stale search still listed R7 after Maya booked it, and Omar's request for R7 still got 409 (docs/cache-experiment.md, "Stale result").

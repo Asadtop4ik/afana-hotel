@@ -44,3 +44,34 @@ GET /stats difference: {"searches":1000,"databaseQueries":2,"cacheHits":999,"cac
 A second FLUSHALL + run gave 2.3 ms average, 2.6 ms p95, 2.3 s total and the same counts. Only the first
 search missed (2 queries: R7 and R8); the other 999 came within the 30 seconds and stopped at Redis.
 What is left of the 2.3–2.4 ms is mostly HTTP and FastAPI plus two Redis round trips (GET of the version, GET of the copy).
+
+## Stale result (Step 5, before invalidation)
+
+Started from an empty database and an empty cache: app stopped, `docker compose down -v`, `docker compose up -d`
+(`select count(*) from reservations` → 0), app started again. Then the four requests with curl, all within
+0.3 seconds of the first search:
+
+```
+GET /rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14
+200 {"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}
+
+POST /reservations   {"guestName":"Maya","guestEmail":"maya@example.com","room":"R7","checkIn":"2026-11-12","checkOut":"2026-11-14"}
+201 {"id":"R101","status":"Confirmed","notificationFailed":false}
+
+GET /rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14
+200 {"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}
+
+POST /reservations   {"guestName":"Omar","guestEmail":"omar@example.com","room":"R7","checkIn":"2026-11-13","checkOut":"2026-11-15"}
+409 {"title":"Unavailable","status":409,"detail":"The room is booked for at least one night of this stay."}
+```
+
+1. Empty cache. Search 12–14 Nov: R7 and R8 (a miss: the answer "R7,R8" is cached for 30 s).
+2. Maya books R7 for 12–14 Nov: 201 R101. PostgreSQL now has `R101 | R7 | 2026-11-12 | 2026-11-14 | Confirmed`;
+   the copy in Redis is not touched.
+3. Search again within 30 s: R7 and R8. **STALE**: R7 is booked. Redis still held
+   `availability:v0:2026-11-12:2026-11-14` = `R7,R8` (TTL 25 s left five seconds later).
+4. Omar asks for R7 for 13–15 Nov: 409 Unavailable. Booking reads PostgreSQL,
+   not the cache, so the booking rule still holds: nobody is double-booked.
+
+`GET /stats` afterwards: `{"searches":2,"databaseQueries":6,"cacheHits":1,"cacheMisses":1}`: the first search 2 queries,
+Maya's booking 3 (has_overlap, count, save), Omar's 1 (has_overlap, then 409); the stale second search cost 0.
