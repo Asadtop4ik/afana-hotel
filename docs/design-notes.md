@@ -508,3 +508,24 @@ the reads that may be a moment old.
 - **Why the refresh said 404 when the booking existed:** the booking was committed on the primary, but the refresh was answered by
   the replica, which had not replayed that commit yet (its replay was paused) - "not found" was the truth about the replica's copy,
   not about the hotel.
+
+## Step 4 · Her own reads go to the primary
+- `ReadYourWrites` (api_reads.py): `remember` sets `hotel-wrote-at=<ms since 1970>` (Max-Age = the window, HttpOnly, SameSite=lax)
+  after a 201 from POST /reservations and a 204 from DELETE; `choose` answers PRIMARY while the cookie is younger than the window
+  (HOTEL_READ_YOUR_WRITES_SECONDS, 5 s), REPLICA otherwise or for a cookie that is not a plain number of milliseconds.
+  The booking page and the search's cache miss ask it; nothing inside a booking or a cancel does.
+- Why 5 s: the worst lag measured in Step 2 was 169 ms after a 200 000-row burst, a few ms for one booking - about 30 times margin.
+- Checks: `Ran 27 tests ... OK` (the Step 3 test now passes; new: someone who has not written reads the replica, the window ends
+  after 5 s with a hand-moved clock), `Contracts: 3 kept, 0 broken.` - 30 green.
+- Live, replica replay paused:
+  ```
+  curl -i -c docs/cookies.txt -X POST /reservations --data @docs/requests/maya-r8.json
+    → 201 Created, set-cookie: hotel-wrote-at=1796488405791; HttpOnly; Max-Age=5; Path=/; SameSite=lax
+      {"id":"R102","status":"Confirmed","notificationFailed":false}
+  curl -i -b docs/cookies.txt /reservations/R102   → 200 OK, hotel-read-from: primary  {"id":"R102","room":"R8",...,"status":"Confirmed"}
+  curl -i /reservations/R102 (no cookie)           → 404 Not Found, hotel-read-from: replica
+  six seconds later, curl -i -b docs/cookies.txt   → 404 Not Found, hotel-read-from: replica (the cookie has expired)
+  SELECT pg_wal_replay_resume();
+  ```
+- The note is a cookie, not a list in the app's memory, because there can be two instances (P09): the cookie arrives at whichever
+  instance answers. It ends with the device: Maya on her laptop has no cookie and reads the replica like anybody else.
