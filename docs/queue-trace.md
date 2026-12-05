@@ -102,3 +102,60 @@ peak RSS of this process: 254 MiB
 A burst of thirty thousand would have been accepted just as happily: about 8 MiB of memory, and the last
 guest's confirmation sent more than 8 hours later. Nothing would have refused it, and the growth only
 stops when the process runs out of memory and takes the bookings down with the emails.
+
+## With a bound, and counted rejections
+
+Terminal 1: `HOTEL_EMAIL_SECONDS=1 .venv/bin/python main.py` (default bound: `HOTEL_QUEUE_CAPACITY=10`,
+`HOTEL_WORKERS=1`). Terminal 2: `.venv/bin/python tools/burst.py`.
+
+```
+Sending 30 bookings, one after another...
+
+Accepted: 30
+Rejected: 0
+Slowest booking: 51 ms
+Total: 0.3 s
+
+GET /stats
+{"searches":0,"databaseQueries":90,"cacheHits":0,"cacheMisses":0,"notificationsAccepted":11,"notificationsRejected":19,"notificationsCompleted":0,"notificationsQueued":10}
+```
+
+Eleven seconds later:
+
+```
+{"searches":0,"databaseQueries":90,"cacheHits":0,"cacheMisses":0,"notificationsAccepted":11,"notificationsRejected":19,"notificationsCompleted":11,"notificationsQueued":0}
+```
+
+- accepted 11 + rejected 19 = 30, and queued (10) never went above the bound.
+- Every booking succeeded: psql `select count(*) from reservations where check_in >= '2026-12-01' and status = 'Confirmed'` → 30.
+- After the worker caught up: accepted 11 = completed 11 + queued 0. Everything the queue took, it finished.
+- The split is 11/19, not 10/20: over HTTP the burst takes 0.3 s, so the worker took the first job off the
+  queue and freed a slot. In the unit test (in-process, no HTTP) the split can be 10/20; the test asserts the
+  invariants, not the split.
+
+Nineteen guests have a reservation that nobody told them about. That is a real cost, but it is counted
+(`notificationsRejected`), not hidden.
+
+**What `rejected` above zero in normal running tells me:** the queue is full when nothing unusual is
+happening, so the sender is slower than the bookings arrive: the bound, the worker count or the mail
+server is wrong, and `queued` sitting at the bound says the worker is the bottleneck.
+
+### Extra: three workers, and a mail server that is down
+
+Same burst with `HOTEL_WORKERS=3`: `"notificationsAccepted":13,"notificationsRejected":17,"notificationsCompleted":0,"notificationsQueued":10`,
+and 5 s later `"notificationsCompleted":13,"notificationsQueued":0`. More workers took three jobs into flight
+instead of one and drained the queue in about 4 s instead of 11 s; the bound still refused the rest. The bound
+decides how much waits, the workers decide how fast it goes.
+
+A mail server that is down (scratch script: a sender that raises `ConnectionRefusedError` after 0.1 s),
+five bookings each way:
+
+```
+inside the request: 5 bookings in 502 ms -> Accepted (notificationFailed), Accepted (notificationFailed), Accepted (notificationFailed), Accepted (notificationFailed), Accepted (notificationFailed)
+on the queue: 5 bookings in 1 ms -> Accepted, Accepted, Accepted, Accepted, Accepted
+  1 s later: accepted=5 rejected=0 completed=0 queued=0 -> accepted - completed - queued = 5 lost
+```
+
+The booking no longer depends on the mail server: all five are accepted in 1 ms. The price: the 201 can no
+longer say `notificationFailed: true` (the email has not been tried yet when the guest gets the answer), and
+the failure shows only in the counters, as `accepted != completed + queued`.

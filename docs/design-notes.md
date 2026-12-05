@@ -319,3 +319,8 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - The wiring's default is now `HOTEL_QUEUE_CAPACITY=10` (it was 10000 while I watched the unbounded queue), `HOTEL_WORKERS=1`. `send_confirmation` uses `put_nowait` and counts `queue.Full` as rejected: it never waits and never raises.
 - docs/openapi.yaml 1.2.0: the Stats schema has notificationsAccepted, notificationsRejected, notificationsCompleted, notificationsQueued.
 - Fresh start: `GET /stats` → `{"searches":0,"databaseQueries":0,"cacheHits":0,"cacheMisses":0,"notificationsAccepted":0,"notificationsRejected":0,"notificationsCompleted":0,"notificationsQueued":0}`. Checks: 16 tests OK + 3 contracts kept = 19 green.
+
+## Step 5 · Backpressure
+- Bounded burst: `Accepted: 30`, `notificationsAccepted 11, notificationsRejected 19, notificationsCompleted 0, notificationsQueued 10`; 11 s later `11 / 19 / 11 / 0`. 30 confirmed rows in psql.
+- Three tests in test_api.py (`QueueTests`): 19 tests OK + 3 contracts = 22 green. The tests call `close`, so I added `close(drain)` to the queued sender just before them (the lesson's Step 6 code); Step 6 wires it into shutdown.
+- Rejected above zero in normal running = the bound, the worker count or the sender is wrong.
