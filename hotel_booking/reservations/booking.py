@@ -98,6 +98,10 @@ class BookingService:
             return BookingResult("Accepted", reservation.id, notification_failed=True)
         return BookingResult("Accepted", reservation.id)
 
+    def find_reservation(self, reservation_id: str) -> Reservation | None:
+        """P12: one reservation by id, Confirmed or Cancelled - the guest's booking page. None if there is none."""
+        return self.store.find(reservation_id)
+
     def cancel(self, reservation_id: str) -> bool:
         reservation = self.store.find(reservation_id)
         return reservation is not None and reservation.cancel()
