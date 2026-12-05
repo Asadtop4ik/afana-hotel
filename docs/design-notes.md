@@ -41,3 +41,14 @@ Must stay the same:
 - The tests from Step 2: all 6 still pass after every move.
 - The demo output: the same nine lines as in P03.
 - The race demo: still “Double booking!” — refactoring does not fix bugs.
+
+## What our code breaks
+- BookingService asks for exactly ReservationStore (D: dependency inversion).
+  In P07 we would have to edit BookingService just to use a database.
+- BookingService asks for exactly EmailSender (D and O: dependency inversion, open/closed).
+  To send SMS confirmations we would have to open BookingService and change its constructor and `reserve()`,
+  and a test can never make the email fail, so we cannot prove that a failed email keeps the booking.
+- All nine classes live in one file, `hotel_booking.py` (S: single responsibility).
+  Code is hard to find and every change, whether about dates, storage, email or booking steps, touches the same file.
+- Noted, not fixed: the demo pause (`time.sleep(self.slow_step_seconds)`) sits inside `reserve()`.
+  It is 0 in the normal app and stays on purpose so the race demo still works; it goes when the database arrives.
