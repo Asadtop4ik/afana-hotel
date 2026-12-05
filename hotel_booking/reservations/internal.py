@@ -4,11 +4,17 @@ import threading
 from datetime import date
 
 from sqlalchemy import exists, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from hotel_booking.reservations.booking import OverlapRejected
 from hotel_booking.reservations.domain import DateRange, Guest, Reservation
 from hotel_booking.rooms import Room
+
+# The name of the exclusion constraint in db/init.sql. The store recognises this one violation
+# and turns it into OverlapRejected; any other IntegrityError is a real fault and is re-raised.
+NO_OVERLAP_CONSTRAINT = "reservations_no_overlap"
+EXCLUSION_VIOLATION = "23P01"  # SQLSTATE; a duplicate id would be 23505
 
 
 class InMemoryReservationStore:
@@ -84,8 +90,18 @@ class PostgresReservationStore:
         row = ReservationRow(id=reservation.id, guest_name=reservation.guest.name, guest_email=reservation.guest.email,
                              room=reservation.room.number, check_in=reservation.stay.check_in,
                              check_out=reservation.stay.check_out, status=reservation.status.value)
-        self._session.add(row)
-        self._session.flush()  # INSERT now: a second R101 is refused here
+        try:
+            # A SAVEPOINT, so a refused INSERT rolls back only this statement. Without it the whole
+            # request's transaction would be poisoned and save_changes could not commit.
+            with self._session.begin_nested():
+                self._session.add(row)
+                self._session.flush()  # INSERT now: the constraint answers here, not at commit
+        except IntegrityError as error:
+            if (getattr(error.orig, "sqlstate", None) == EXCLUSION_VIOLATION
+                    and NO_OVERLAP_CONSTRAINT in str(error.orig)):
+                raise OverlapRejected(
+                    f"{reservation.room.number} already has a confirmed reservation for these nights.") from error
+            raise  # a duplicate id, or anything else: a real fault, not a double booking
 
     def find(self, reservation_id: str) -> Reservation | None:
         row = self._session.get(ReservationRow, reservation_id)
