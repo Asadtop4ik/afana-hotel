@@ -65,3 +65,40 @@ Over HTTP (`HOTEL_EMAIL_SECONDS=1`, three bookings with curl, Maya R7 21-22, 22-
 1.040 s before, 12-40 ms now (the first request also opens the database connection). The email has not
 been sent when the guest gets the 201: it is on the queue, and the worker sends it a second later.
 The request time is HTTP and PostgreSQL, nothing to do with the email any more.
+
+## Why an unbounded queue is not the answer
+
+Terminal 1: `HOTEL_EMAIL_SECONDS=1 HOTEL_QUEUE_CAPACITY=10000 .venv/bin/python main.py` (a queue so big
+that nothing is ever refused). Terminal 2: `.venv/bin/python tools/burst.py`.
+
+```
+Sending 30 bookings, one after another...
+
+Accepted: 30
+Rejected: 0
+Slowest booking: 53 ms
+Total: 0.3 s
+
+GET /stats
+{"searches":0,"databaseQueries":90,"cacheHits":0,"cacheMisses":0,"notificationsAccepted":30,"notificationsRejected":0,"notificationsCompleted":0,"notificationsQueued":29}
+```
+
+Ten seconds later: `"notificationsAccepted":30,"notificationsRejected":0,"notificationsCompleted":10,"notificationsQueued":19`.
+
+My three numbers: **accepted 30, rejected 0, queued 29** (the 30th was in the worker's hands, neither
+queued nor completed). Every guest was answered at once, and 29 emails sat in memory waiting for a worker
+that sends one a second. Nothing refused them.
+
+How far that goes: the same queue driven in-process (scratch script, `capacity=10_000_000`, one-second
+sender, `tracemalloc` around the offers):
+
+```
+burst      30: offered in 0.00 s, accepted=30 rejected=0 queued=30, held in memory 0.0 MiB, time to send them all with 1 worker: 0.0 h
+burst  30,000: offered in 0.33 s, accepted=30000 rejected=0 queued=29999, held in memory 8.4 MiB, time to send them all with 1 worker: 8.3 h
+burst 300,000: offered in 3.24 s, accepted=300000 rejected=0 queued=299996, held in memory 84.5 MiB, time to send them all with 1 worker: 83.3 h
+peak RSS of this process: 254 MiB
+```
+
+A burst of thirty thousand would have been accepted just as happily: about 8 MiB of memory, and the last
+guest's confirmation sent more than 8 hours later. Nothing would have refused it, and the growth only
+stops when the process runs out of memory and takes the bookings down with the emails.
