@@ -1,0 +1,27 @@
+"""P03 - Hotel booking, first version: one file, everything kept in memory.
+
+python hotel_booking.py          -> the normal demo
+python hotel_booking.py --race   -> two guests book the same room at the same moment
+"""
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from datetime import date
+from enum import Enum
+
+
+# The stay: check-in day included, check-out day excluded (half-open).
+@dataclass(frozen=True)
+class DateRange:
+    check_in: date
+    check_out: date
+
+    def is_valid(self) -> bool:
+        return self.check_out > self.check_in
+
+    # Two stays overlap when they share at least one night.
+    def overlaps(self, other: DateRange) -> bool:
+        return self.check_in < other.check_out and other.check_in < self.check_out
