@@ -145,3 +145,6 @@ Checked with curl after each endpoint (`curl -s -w "\n%{http_code}\n" ...`; curl
 - Book Maya twice with docs/requests/maya-r7.json → `201 {"id":"R101","status":"Confirmed","notificationFailed":false}`, then
   `409 {"title":"Unavailable",...}`. omar-r8.json (15–15 Nov) → `400 InvalidDates`; room R99 → `400 UnknownRoom` ("There is no room R99.");
   no guestEmail, a body that is not JSON, or a body sent without `Content-Type: application/json` → `400 InvalidRequest`.
+- Cancel R101 twice → `204` (no body), then `404 {"title":"NotFound","status":404,"detail":"There is no confirmed reservation R101."}`.
+- Search with `&limit=1` → one room and `"next":"R7"`; `&limit=1&after=R7` → `R8` and `"next":null`.
+- `lint-imports` → `Contracts: 3 kept, 0 broken.`: api.py lives outside the four modules and imports only their public contracts.

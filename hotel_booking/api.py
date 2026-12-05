@@ -103,4 +103,12 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork) -> FastAPI:
             result = service.reserve(Guest(body["guestName"], body["guestEmail"]), room, DateRange(check_in, check_out))
         return to_http(result)
 
+    @app.delete("/reservations/{reservation_id}")
+    def cancel(reservation_id: str) -> Response:
+        with unit_of_work() as service:
+            cancelled = service.cancel(reservation_id)
+        if not cancelled:
+            return problem(404, "NotFound", f"There is no confirmed reservation {reservation_id}.")
+        return Response(status_code=204)
+
     return app
