@@ -72,6 +72,13 @@ class BookingServiceTests(unittest.TestCase):
         service.reserve(NORA, R7, nov(14, 16))
         self.assertEqual(["R101", "R102"], sender.sent)
 
+    def test_a_failed_confirmation_keeps_the_booking(self):
+        service, store, _ = new_service(failing_sender=True)
+        result = service.reserve(MAYA, R7, nov(12, 14))
+        self.assertEqual("Accepted R101", str(result))
+        self.assertTrue(result.notification_failed)
+        self.assertEqual(1, store.count())
+
 
 if __name__ == "__main__":
     unittest.main()
