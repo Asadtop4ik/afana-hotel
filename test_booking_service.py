@@ -5,7 +5,7 @@ Run them from the hotel-booking folder:  python -m unittest -v
 import unittest
 from datetime import date
 
-from hotel_booking import BookingService, DateRange, Guest, InMemoryReservationStore, Room
+from hotel_booking import BookingService, DateRange, Guest, InMemoryReservationStore, Room, SmsNotificationSender
 
 R7 = Room("R7", "Standard")
 R8 = Room("R8", "Deluxe")
@@ -78,6 +78,12 @@ class BookingServiceTests(unittest.TestCase):
         self.assertEqual("Accepted R101", str(result))
         self.assertTrue(result.notification_failed)
         self.assertEqual(1, store.count())
+
+    def test_sms_confirmations_need_no_change_to_booking_service(self):
+        sms = SmsNotificationSender()
+        service = BookingService([R7, R8], InMemoryReservationStore(), sms)
+        service.reserve(MAYA, R7, nov(12, 14))
+        self.assertEqual(1, sms.sent)
 
 
 if __name__ == "__main__":
