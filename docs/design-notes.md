@@ -84,3 +84,16 @@ Note from Step 2: an empty `hotel_booking/notifications/__init__.py` would hide 
 `hotel_booking/notifications.py` (Python finds the package before the module with the same name), and
 the tests would go red. So the P04 file moved, unchanged, into the package as its `__init__.py`;
 Step 3 turns it into the Notifications contract. Tests after Step 2: still 8 passing.
+
+## Architecture rules
+Checked by import-linter (`lint-imports`, contracts in `pyproject.toml`, tool pinned in `requirements-dev.txt`):
+1. Reservations uses only the public contracts of other modules: BookingService may use the Notifications contract
+   (Confirmation, NotificationSender), never the email sender; it never imports any `internal.py` of Rooms, Payments or Notifications.
+   Why: Notifications can change how it sends without touching booking.
+2. Rooms does not depend on any other module: Rooms knows nothing about reservations, money or messages.
+   Why: Rooms is the base everything else builds on.
+3. Payments and Notifications do not depend on Reservations: the arrows point one way, from Reservations outwards.
+   Why: no dependency circle, ever.
+
+First run: `python -m unittest` → `Ran 8 tests ... OK`, then `lint-imports` → `Analyzed 12 files, 12 dependencies`,
+all three contracts `KEPT`, `Contracts: 3 kept, 0 broken.`
