@@ -118,7 +118,7 @@ def run_api() -> None:
             store.save_changes()
 
     # Step 4 starts a second instance with HOTEL_PORT=5081, against the same database.
-    uvicorn.run(create_app(rooms, unit_of_work, stats, cache),
+    uvicorn.run(create_app(rooms, unit_of_work, stats, cache, notifications.counts),
                 host="localhost", port=int(os.getenv("HOTEL_PORT", "5080")))
 
 
