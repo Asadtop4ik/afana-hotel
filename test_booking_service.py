@@ -7,7 +7,7 @@ from datetime import date
 
 from hotel_booking.booking import BookingService
 from hotel_booking.domain import DateRange, Guest
-from hotel_booking.notifications import SmsNotificationSender
+from hotel_booking.notifications.internal import SmsNotificationSender
 from hotel_booking.rooms import Room
 from hotel_booking.stores import InMemoryReservationStore
 
