@@ -75,3 +75,8 @@ POST /reservations   {"guestName":"Omar","guestEmail":"omar@example.com","room":
 
 `GET /stats` afterwards: `{"searches":2,"databaseQueries":6,"cacheHits":1,"cacheMisses":1}`: the first search 2 queries,
 Maya's booking 3 (has_overlap, count, save), Omar's 1 (has_overlap, then 409); the stale second search cost 0.
+
+How long it stayed stale: the copy was stored at 17:54:01. A search at 17:54:30 was still a hit with R7 and R8;
+at 17:54:33 `KEYS "availability:*"` was empty (the 30 s TTL had ended) and the search was a miss that answered
+R8 only (`{"searches":4,"databaseQueries":8,"cacheHits":2,"cacheMisses":2}`). Without invalidation the TTL is the
+only limit: the list can be wrong for up to 30 seconds after a booking.
