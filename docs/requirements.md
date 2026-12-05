@@ -40,3 +40,7 @@ A booking can be looked up by its id.
 Check: R101 → Maya, R7, 12–14 November, Confirmed.
 Proof: Maya cancels R101: True (the service found R101 by its id via ReservationStore.find)
 Proof (one-off lookup after Maya's booking, store.find("R101")): R101: Maya, R7, 12-14 Nov, Confirmed
+
+## R6 · Failed message
+If the confirmation cannot be sent, the booking stays saved and Accepted, and the failure is reported.
+Check: the mail server is down (FakeNotificationSender(fail=True)) and Maya books R7 for 12–14 November → Accepted R101, notification_failed = True, the store still holds 1 reservation.
