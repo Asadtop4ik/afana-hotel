@@ -6,6 +6,7 @@ from datetime import date
 from sqlalchemy import exists, func, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
+from hotel_booking.reservations.booking import OverlapRejected
 from hotel_booking.reservations.domain import DateRange, Guest, Reservation
 from hotel_booking.rooms import Room
 
@@ -15,6 +16,8 @@ class InMemoryReservationStore:
 
     def __init__(self) -> None:
         self._rows: list[Reservation] = []
+        # save must check and append without another thread fitting in between: this list is the
+        # whole database here, so this lock is this store's version of the exclusion constraint.
         self._lock = threading.Lock()
 
     def count(self) -> int:
@@ -28,7 +31,11 @@ class InMemoryReservationStore:
             return f"R{101 + len(self._rows)}"
 
     def save(self, reservation: Reservation) -> None:
-        self._rows.append(reservation)
+        with self._lock:
+            if self.has_overlap(reservation.room, reservation.stay):
+                raise OverlapRejected(
+                    f"{reservation.room.number} already has a confirmed reservation for these nights.")
+            self._rows.append(reservation)
 
     def find(self, reservation_id: str) -> Reservation | None:
         return next((row for row in self._rows if row.id == reservation_id), None)
