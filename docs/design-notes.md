@@ -184,3 +184,8 @@ Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contr
 - `CountingReservationStore` wraps the PostgreSQL store inside the unit of work (the P04 decorator idea): each call of the five store promises is one question to PostgreSQL. BookingService did not change.
 - After the app started: `{"searches":0,...}`; one curl search → `{"searches":1,"databaseQueries":2,"cacheHits":0,"cacheMisses":0}`.
 - `tools/measure.py`: 1,000 searches → average 4.4 ms, p95 4.9 ms, total 4.4 s, `{"searches":1000,"databaseQueries":2000,"cacheHits":0,"cacheMisses":0}` (docs/cache-experiment.md). Checks still `Ran 12 tests ... OK` and `Contracts: 3 kept`.
+
+## Start Redis (Step 2)
+- docker-compose.yml gets the service `cache` (`redis:8`, no volume: it holds only copies of search answers).
+- Port 6379 is taken on this laptop by a local redis-server, so Redis is published on **16379** (`"16379:6379"`), like PostgreSQL on 15432 in P07; the app reads `HOTEL_REDIS_PORT=16379`.
+- `docker compose ps`: `afana-hotel-db-1` and `afana-hotel-cache-1` both Up; `docker compose exec cache redis-cli ping` → `PONG` (Redis server v=8.12.1).
