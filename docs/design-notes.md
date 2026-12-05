@@ -125,3 +125,14 @@ PostgreSQL, so docker-compose.yml publishes the container on **15432** (`"15432:
 - The database keeps two rules by itself: a second `R101` → `duplicate key value violates unique constraint "reservations_pkey"`;
   a 15–15 Nov stay → `violates check constraint "reservations_check"` (tried inside a rolled-back transaction, table still empty).
   The booking rule (no overlapping Confirmed stays) is still BookingService's job until P09.
+
+## API decisions
+The contract is docs/openapi.yaml (OpenAPI 3.1, written by hand before the code). Checked with `openapi-spec-validator`
+(the same check as the Swagger editor): `docs/openapi.yaml: OK` - three operations (GET /rooms/availability,
+POST /reservations, DELETE /reservations/{id}) and five error titles in the Problem schema.
+1. Order of the free rooms: always sorted by the room number as text, so "R10" comes before "R7". The `after` cursor
+   compares text in the same way, so a client that continues with `after=R10` gets R11, R12 ... and later R7 without gaps or repeats.
+2. What a client compares: only `title` (Unavailable, InvalidDates, UnknownRoom, InvalidRequest, NotFound). `detail` is a
+   sentence for people and may be reworded at any time without breaking a client.
+3. Room type: not a fixed enum in the contract. It is catalog data that comes from the rooms table (Standard, Deluxe today),
+   so the hotel can add a new type with an INSERT and no new API version.
