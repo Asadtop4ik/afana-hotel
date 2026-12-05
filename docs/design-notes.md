@@ -324,3 +324,7 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - Bounded burst: `Accepted: 30`, `notificationsAccepted 11, notificationsRejected 19, notificationsCompleted 0, notificationsQueued 10`; 11 s later `11 / 19 / 11 / 0`. 30 confirmed rows in psql.
 - Three tests in test_api.py (`QueueTests`): 19 tests OK + 3 contracts = 22 green. The tests call `close`, so I added `close(drain)` to the queued sender just before them (the lesson's Step 6 code); Step 6 wires it into shutdown.
 - Rejected above zero in normal running = the bound, the worker count or the sender is wrong.
+
+## Step 6 · Shutdown
+- `main.py`: `try: uvicorn.run(...) finally: notifications.close(drain=True)` plus what it owed. Ctrl+C after a burst: `Draining the notification queue: 8 to go` → `accepted=11  completed=11  queued=0`, `Nobody was owed an email.` (8.8 s to exit).
+- Without the drain: `accepted=10  completed=4  queued=6` - still balanced, and lost a moment later with the process. `kill -9`: 30 reservations in PostgreSQL, the queued confirmations gone with no trace. The fix is the transactional outbox (P17).

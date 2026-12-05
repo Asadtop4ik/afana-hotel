@@ -159,3 +159,69 @@ on the queue: 5 bookings in 1 ms -> Accepted, Accepted, Accepted, Accepted, Acce
 The booking no longer depends on the mail server: all five are accepted in 1 ms. The price: the 201 can no
 longer say `notificationFailed: true` (the email has not been tried yet when the guest gets the answer), and
 the failure shows only in the counters, as `accepted != completed + queued`.
+
+## What stopping the app does
+
+`main.py` wraps `uvicorn.run` in `try/finally` and calls `notifications.close(drain=True)` when uvicorn
+returns, which it does on Ctrl+C (SIGINT) and SIGTERM.
+
+**A polite shutdown.** `HOTEL_EMAIL_SECONDS=1`, burst, then 2.5 s later `GET /stats` showed
+`accepted 11, completed 2, queued 8`, and I pressed Ctrl+C (`kill -INT`). Terminal 1:
+
+```
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [165649]
+Stopping the app with 11 confirmations accepted and 3 sent so far...
+Draining the notification queue: 8 to go
+Notification worker stopped.
+accepted=11  completed=11  queued=0
+Nobody was owed an email.
+```
+
+The process took 8.8 s to exit (18:17:38.8 → 18:17:47.6): the drain waited for the eight one-second emails.
+
+**Without the drain** (scratch script: 10 confirmations, a 0.2 s sender, stop once 3 are sent, `close(drain=True)`
+then `close(drain=False)`):
+
+```
+Stopping with 10 confirmations accepted and 3 sent so far...
+Notification worker stopped after 1.45 s.
+accepted=10  completed=10  queued=0  email.sent=10
+accepted == completed + queued: True
+
+Stopping with 10 confirmations accepted and 3 sent so far...
+(no drain) Notification worker stopped after 0.19 s.
+accepted=10  completed=4  queued=6  email.sent=4
+accepted == completed + queued: True
+```
+
+The second one still balances: nothing is lost *yet*. Those six are still on the queue, counted as queued.
+They are lost a moment later, when the process exits and the queue goes with it, and at that moment no
+counter changes and nothing is written anywhere.
+
+**kill -9.** Same burst, `GET /stats` → `accepted 11, completed 2, queued 8`, then `kill -9`. The log ends
+with the last `GET /stats` line and bash's `Killed`: no "Draining", no counters. psql afterwards: all **30**
+December reservations are Confirmed. Eight (plus the one in flight) confirmations that the app had promised
+are gone, and nothing records that they existed.
+
+## What this design still loses
+
+- A reservation is durable (a row in PostgreSQL, committed); its confirmation is not (an object in the
+  memory of one process). They are saved in different places, so they can be lost separately.
+- Ctrl+C or a normal deploy (SIGTERM): the queue is drained, nobody is owed an email, but the shutdown takes
+  as long as the queue takes to empty (8.8 s above; with a stuck mail server it would hang until each worker's
+  `join(timeout=5)` gives up). A real shutdown would stop accepting, drain with a time limit, then log what
+  it dropped.
+- `kill -9`, an out-of-memory kill, a crashed container, a power cut: everything queued and in flight is gone.
+  No counter changes, no log line is written, nobody knows which guests were owed an email. Measured above:
+  30 bookings saved, 9 promised emails lost without a trace.
+- A mail server that is down: the worker swallows the exception, so the email is lost too; it shows only as
+  `accepted != completed + queued`, and there is no retry.
+- Under a burst, the bound refuses confirmations on purpose (19 of 30 above): those guests get a room and no
+  email. Counted, but not sent.
+- The honest fix is the **transactional outbox**: write the confirmation job into the database in the same
+  transaction as the reservation, so the two are saved or lost together, and let the worker read jobs from
+  that table (and mark them sent). A killed process then loses nothing; the worker picks up where it stopped.
+  P17 builds it.
