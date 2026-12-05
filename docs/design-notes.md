@@ -288,3 +288,6 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - Direct INSERT of R999 (R7, 13-15 Nov) in psql → `ERROR:  conflicting key value violates exclusion constraint "reservations_no_overlap"`.
 - Race again (reservations reset, constraint kept): two instances → Maya `201 R101`, Omar `409 Unavailable`, `CORRECT`; Omar's instance `/stats` showed 3 database queries (pre-check, nextval, the refused INSERT), so the 409 came from the constraint. One instance → the same. psql: one Confirmed row for R7 (R101); `reservation_ids` last value 102 (Omar's id is not given back).
 - docs/interleaving.md: the exclusion-constraint row, what it took to turn it on, the direct INSERT, the repaired race, what I kept.
+
+## Step 8 · ADR-003
+- docs/adr-003-booking-concurrency.md: Context (rule, race, write skew, pointer to docs/interleaving.md), Decision (the constraint and its SQL, pre-check kept, 23P01 mapped to 409, the sequence), Alternatives (in-process lock: fails with two instances; FOR UPDATE: loser waited 0.91 s; optimistic: nobody waited, loser redid its work; Serializable), Consequences (including that the constraint would not switch on until R102 was cancelled), When to revisit.
