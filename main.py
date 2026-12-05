@@ -1,11 +1,12 @@
-"""P07 - Hotel booking: the P06 app behind an HTTP API.
+"""P07 - Hotel booking: the P06 app behind an HTTP API, with its reservations in PostgreSQL.
 
-python main.py          -> the API on http://localhost:5080
+python main.py          -> the API on http://localhost:5080 (first: docker compose up -d)
 python main.py --demo   -> the P06 demo, with the data in lists
 python main.py --race   -> two guests book the same room at the same moment
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -13,14 +14,15 @@ from contextlib import contextmanager
 from datetime import date
 
 import uvicorn
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from hotel_booking.api import create_app
-
 from hotel_booking.notifications.internal import EmailNotificationSender
 from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest
-from hotel_booking.reservations.internal import InMemoryReservationStore
+from hotel_booking.reservations.internal import InMemoryReservationStore, PostgresReservationStore
 from hotel_booking.rooms import Room
-from hotel_booking.rooms.internal import InMemoryRoomCatalog
+from hotel_booking.rooms.internal import InMemoryRoomCatalog, PostgresRoomCatalog
 
 R7 = Room("R7", "Standard")
 R8 = Room("R8", "Deluxe")
@@ -81,13 +83,18 @@ def run_race() -> None:
 
 
 def run_api() -> None:
-    # The wiring for the web app. Until Step 8 the reservations stay in a list in memory.
-    rooms = CATALOG.all()
-    service = BookingService(rooms, InMemoryReservationStore(), EmailNotificationSender())
+    # The wiring for the web app: PostgreSQL from docker-compose.yml (HOTEL_DB_PORT only if 5432 is taken).
+    engine = create_engine(f"postgresql+psycopg://hotel:hotel@localhost:{os.getenv('HOTEL_DB_PORT', '5432')}/hotel")
+    rooms = PostgresRoomCatalog(engine).all()
+    email = EmailNotificationSender()
 
     @contextmanager
     def unit_of_work():
-        yield service  # a list in memory has nothing to save at the end of a request
+        # One request: a fresh store over its own session; save what changed at the end.
+        with Session(engine) as session:
+            store = PostgresReservationStore(session, rooms)
+            yield BookingService(rooms, store, email)
+            store.save_changes()
 
     uvicorn.run(create_app(rooms, unit_of_work), host="localhost", port=5080)
 
