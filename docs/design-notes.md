@@ -214,3 +214,11 @@ Booking never reads the cache: POST /reservations and DELETE /reservations/{id} 
 - The stale result and its fix: before invalidation a search right after Maya booked R7 still listed R7 (a hit on the old copy, until its 30 s TTL ended) while Omar's request still got 409 from PostgreSQL; after invalidation (INCR availability:version on 201/204) the same third search answers R8 only.
 
 Containers left running: `afana-hotel-db-1` (PostgreSQL 18, host port 15432, volume `afana-hotel_hotel-data`, holds R101 Maya R7 12–14 Nov and R102 Nora R8 31 Dec–2 Jan, both Confirmed) and `afana-hotel-cache-1` (Redis 8, host port 16379, no volume).
+
+# P09 design notes
+
+## Start
+- `docker compose up -d`: `afana-hotel-db-1` (PostgreSQL 18, host port 15432) and `afana-hotel-cache-1` (Redis 8, host port 16379) Up.
+- P08 checks before touching anything: `Ran 14 tests ... OK` and `Contracts: 3 kept, 0 broken.` = 17 green.
+- There is no docs/l05-notes.md in this repo (L05 notes were not part of the practices committed here). The repair this practice keeps is the one the lesson builds in Step 7: the exclusion constraint.
+- Why the app is still wrong: every one of the 17 checks sends one request at a time. `BookingService.reserve` checks for a clash and then saves; two requests can both check before either saves.
