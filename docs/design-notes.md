@@ -271,3 +271,7 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - `room_booking_guard (room text PRIMARY KEY, version integer NOT NULL DEFAULT 0)` created in psql with rows R7 and R8 (only in the running database, not in db/init.sql: it is an experiment, and Step 7 drops it). Reservations were cleared first, so R7 was free.
 - Terminal A / B run as two PostgreSQL sessions (psycopg, the lesson's SQL, A holding for 1 s): Omar's `FOR UPDATE` waited **0.91 s**; `pg_stat_activity` showed him with `wait_event_type = Lock`; afterwards his overlap check saw 1 and he inserted nothing. Repeated with two real psql sessions: B's `FOR UPDATE` took 701 ms, then saw 1.
 - Why a guard row: `FOR UPDATE` on the overlapping reservations would lock nothing (none exist at check time); a row per room always exists, so the lock always has a target.
+
+## Step 6 · Optimistic version checking
+- Reset (`UPDATE room_booking_guard SET version = 0;`, Step 5's R101 deleted). Two sessions, no lock: both read version 0, Omar's `UPDATE ... WHERE version = 0` matched 1 row and he inserted R102; Maya's matched **0 rows** (no error), she rolled back, re-read version 1 and overlap 1, and was refused. Nobody waited (slowest statement 1.9 ms); the loser did its work twice. Repeated in plain psql: A printed `UPDATE 0`, then 1 and 1 after the retry.
+- The retry re-reads everything, including the overlap check, and is limited (3 attempts in my script): an unlimited retry loop turns a busy moment into an outage.

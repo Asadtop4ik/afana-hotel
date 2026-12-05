@@ -74,6 +74,7 @@ why write skew is its own anomaly, and why Step 5 locks a guard row instead.
 |---|---|---|
 | In-process lock | With one instance, yes. With two, no. | Nothing, and it is worth nothing once there are two processes. One `threading.Lock` in the list store, held for one overlap check and one append: `python main.py --race` went from "Double booking!" to "Only one guest has R7." Two instances (5080 and 5081) on one PostgreSQL: both 201, R101 and R102 both Confirmed (Step 4 below). |
 | `SELECT ... FOR UPDATE` on a guard row | Yes | Omar waited **0.91 seconds** at his `FOR UPDATE` for a room he was never going to get (and 0.70 s in the plain-psql repeat, where B started 0.3 s after A). Every booking for a room queues behind the one in front, for as long as that transaction lasts. |
+| Optimistic version checking | Yes | **Nobody waited.** Both sessions read `version = 0` without a lock (no statement took longer than 1.9 ms); the loser's `UPDATE ... WHERE version = 0` matched 0 rows, so it rolled back and did its work a second time (Maya: 2 attempts, Omar: 1). Cheap when clashes are rare, wasteful when they are common. |
 
 A rule that several processes must obey has to live in the thing they all share:
 the database. A lock lives in one process's memory, and a second process has its
@@ -144,3 +145,47 @@ B started 0.3 s later with `\timing on`): B's `SELECT version ... FOR UPDATE`
 took **701.305 ms**, and its overlap check then answered **1**, so B inserted
 nothing. The wait is why the check says 1 and not 0: by the time B can read,
 Maya's row is committed and visible.
+
+## Step 6: optimistic version checking
+
+Guard row reset (`UPDATE room_booking_guard SET version = 0;`) and Step 5's row
+deleted. Same two sessions, the lesson's SQL, no `FOR UPDATE`: A read the version
+and ran the overlap check, then paused one second while B did everything; then A
+tried to claim version 0. The retry loop is limited to three attempts.
+
+```
+ 0.02s  Maya   BEGIN
+ 0.02s  Maya   reads version = 0   (a plain SELECT: no lock, no wait)
+ 0.02s  Maya   overlap check sees 0
+ 0.12s  Omar   BEGIN
+ 0.12s  Omar   reads version = 0   (a plain SELECT: no lock, no wait)
+ 0.12s  Omar   overlap check sees 0
+ 0.12s  Omar   UPDATE ... WHERE version = 0 matched 1 row, so Omar owns the claim
+ 0.12s  Omar   INSERT R102
+ 0.12s  Omar   COMMIT
+ 1.02s  Maya   UPDATE ... WHERE version = 0 matched 0 rows, so somebody else booked first
+ 1.02s  Maya   ROLLBACK, then try again
+ 1.03s  Maya   reads version = 1
+ 1.03s  Maya   overlap check sees 1
+ 1.03s  Maya   refuses: Unavailable
+
+Confirmed reservations for R7: 1   rows: [('R102', 'Omar')]   R7 guard version: 1
+Attempts: Maya 2, Omar 1. Longest single statement: Maya 1.9 ms, Omar 1.5 ms
+Nobody waited for a lock. The request that lost did its work twice instead.
+```
+
+The same with two plain `psql` sessions: B printed `UPDATE 1`, `INSERT 0 1`,
+`COMMIT` (its slowest statement 2.07 ms, the COMMIT); A then printed `UPDATE 0`
+(no error, just a fact), `ROLLBACK`, and on the second try read `version = 1`
+and an overlap count of `1`, so it was refused.
+
+The retry has to redo the overlap check too: the first decision was made on
+information that has just been proven stale, so retrying only the `UPDATE` would
+save a booking the check never approved.
+
+The two middle repairs are the pessimistic and the optimistic answer to the same
+question, and the timings say exactly how they differ: one makes the loser
+**wait** (0.91 s), the other makes the loser **redo** (two attempts, no wait).
+Neither is wrong. Which one is better depends on how often two guests really do
+reach for the same room at the same moment - for a hotel, rarely. What both share
+is that they only protect code that remembers to use them.
