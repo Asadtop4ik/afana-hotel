@@ -255,3 +255,9 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 ## Step 2 · Write the interleaving down
 - docs/interleaving.md: my own race output, the eight-row trace taken from PostgreSQL's statement log of a second race run (`log_statement = 'all'` for the run only, then reset; R7 rows deleted and the sequence set back to 101 first, so it gave R101 and R102 again), the anomaly (write skew; Repeatable Read does not stop it, Serializable does), the invariant, and why `FOR UPDATE` on the reservations cannot help (no row to lock at check time).
 - What my log showed that the slide does not: with Omar 500 ms behind and a 1 s slow step, Maya committed before Omar inserted. It still double-booked, because Omar's check (23.628) ran before Maya's insert (24.130) and is never repeated.
+
+## Step 3 · A lock inside the app
+- The list store's `save` now checks for an overlap and appends while holding its `threading.Lock`, and raises `OverlapRejected` (new, in booking.py, exported from `hotel_booking.reservations`) instead of appending a clash. `reserve` catches it and answers `Unavailable`, the same answer as the pre-check.
+- `python main.py --race` before: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking!`. After: `Maya: Accepted R101`, `Omar: Unavailable`, `Confirmed reservations for R7 on 12-14 Nov: 1`, `Only one guest has R7.`
+- A real lock is needed in Python: FastAPI/uvicorn serve sync endpoints on several threads at once, and `time.sleep` in the slow step lets another thread run between the check and the append.
+- What it protects: one process's own threads. What it knows about a second copy of the app: nothing. Checks: 14 tests OK + 3 contracts kept.

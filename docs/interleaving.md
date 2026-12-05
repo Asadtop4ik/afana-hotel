@@ -72,4 +72,4 @@ why write skew is its own anomaly, and why Step 5 locks a guard row instead.
 
 | Repair | Did it stop the double booking? | What it cost, measured |
 |---|---|---|
-| | | |
+| In-process lock | (after Step 4) | Almost nothing: one `threading.Lock` in the list store, held for one overlap check and one append. `python main.py --race` went from "Double booking!" (Maya: Accepted R101, Omar: Accepted R102) to "Only one guest has R7." (Maya: Accepted R101, Omar: Unavailable). |
