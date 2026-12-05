@@ -6,3 +6,8 @@ Low-level design decides which classes the app has (DateRange, Guest, Room, Rese
 ## Where the methods live
 - **Cancel()** lives in **Reservation**, because cancelling only changes the reservation's own status (Confirmed → Cancelled); the reservation is kept, not deleted, so it no longer blocks the room but stays as history. BookingService.Cancel(id) just finds the reservation in the store and asks it to cancel itself.
 - **HasOverlap(room, stay)** lives in **ReservationStore**, because only the store can see all the reservations; it asks each one `Blocks(room, stay)`, and each reservation in turn uses `DateRange.Overlaps(other)`, so the night-sharing rule is written in exactly one place.
+
+## Activity traces
+- **Omar, R7, 13–15 November** (Maya has 12–14): First diamond: is check-out after check-in? Yes. Second diamond: does a Confirmed booking share a night? Yes, the 13th. The request ends at “Unavailable · save nothing”.
+- **Nora, R7, 14–16 November** (Maya has 12–14): First diamond: is check-out after check-in? Yes. Second diamond: does a Confirmed booking share a night? No — Maya's last night is the 13th and Nora's first night is the 14th. The request goes on to “Save the reservation”, “Send the confirmation email” and ends at “Answer Accepted with the id” (the successful end).
+- **Omar, R8, 15–15 November**: First diamond: is check-out after check-in? No — the 15th is not after the 15th, the stay has zero nights. The request ends at “InvalidDates · save nothing”; the second diamond is never reached.

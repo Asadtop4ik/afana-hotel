@@ -115,4 +115,33 @@
       </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="actbook" name="Activity - book">
+    <mxGraphModel dx="1000" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="actbook-v3" value="The booking decision: Reserve(guest, room, stay)" style="text;html=1;fontSize=18;fontStyle=1;align=left;" vertex="1" parent="1"><mxGeometry x="40" y="15" width="700" height="30" as="geometry" /></mxCell>
+        <mxCell id="actbook-v4" value="" style="ellipse;html=1;fillColor=#000000;strokeColor=#000000;" vertex="1" parent="1"><mxGeometry x="315" y="60" width="30" height="30" as="geometry" /></mxCell>
+        <mxCell id="actbook-v5" value="Receive request: guest, room, stay" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="220" y="120" width="220" height="50" as="geometry" /></mxCell>
+        <mxCell id="actbook-v6" value="Is check-out after check-in?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="220" y="200" width="220" height="110" as="geometry" /></mxCell>
+        <mxCell id="actbook-v7" value="Does a Confirmed booking of this room share a night?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="220" y="350" width="220" height="120" as="geometry" /></mxCell>
+        <mxCell id="actbook-v8" value="Save the reservation (Confirmed, new id)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="220" y="510" width="220" height="50" as="geometry" /></mxCell>
+        <mxCell id="actbook-v9" value="Send the confirmation email" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="220" y="590" width="220" height="50" as="geometry" /></mxCell>
+        <mxCell id="actbook-v10" value="Answer “Accepted” with the id" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="220" y="670" width="220" height="50" as="geometry" /></mxCell>
+        <mxCell id="actbook-v11" value="" style="ellipse;html=1;shape=endState;fillColor=#000000;strokeColor=#000000;" vertex="1" parent="1"><mxGeometry x="315" y="750" width="30" height="30" as="geometry" /></mxCell>
+        <mxCell id="actbook-v12" value="InvalidDates · save nothing" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="600" y="230" width="220" height="50" as="geometry" /></mxCell>
+        <mxCell id="actbook-v13" value="Unavailable · save nothing" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="600" y="385" width="220" height="50" as="geometry" /></mxCell>
+        <mxCell id="actbook-e14" value="" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v4" target="actbook-v5"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e15" value="" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v5" target="actbook-v6"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e16" value="Yes" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v6" target="actbook-v7"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e17" value="No" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v6" target="actbook-v12"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e18" value="Yes" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v7" target="actbook-v13"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e19" value="No" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v7" target="actbook-v8"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e20" value="" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v8" target="actbook-v9"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e21" value="" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v9" target="actbook-v10"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-e22" value="" style="endArrow=block;endFill=1;html=1;rounded=0;" edge="1" parent="1" source="actbook-v10" target="actbook-v11"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+        <mxCell id="actbook-v23" value="Filled circle = start · rounded box = action · diamond = yes/no question · circle with a dot = successful end. The two red boxes end the request without saving anything. In the code the two diamonds are the two if-statements at the top of BookingService.reserve()." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fontColor=#555555;" vertex="1" parent="1"><mxGeometry x="40" y="810" width="800" height="50" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>
