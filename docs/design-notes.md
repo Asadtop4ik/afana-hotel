@@ -266,3 +266,8 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - Second instance on port **5081** (`HOTEL_PORT=5081`; 5080 and 5081 were both free on this laptop), both with `HOTEL_SLOW_STEP=1`, `HOTEL_DB_PORT=15432`, `HOTEL_REDIS_PORT=16379`. Both `/stats` answered.
 - `python tools/race_http.py http://localhost:5081` (reservations reset first): Maya -> 5080 `201 R101`, Omar -> 5081 `201 R102`, `DOUBLE BOOKED`; psql: 2 Confirmed rows for R7. The app logs show one `POST /reservations ... 201 Created` in each instance.
 - Where does a rule have to live if several processes must obey it? In the thing they share: the database. Recorded in docs/interleaving.md.
+
+## Step 5 · SELECT … FOR UPDATE on a guard row
+- `room_booking_guard (room text PRIMARY KEY, version integer NOT NULL DEFAULT 0)` created in psql with rows R7 and R8 (only in the running database, not in db/init.sql: it is an experiment, and Step 7 drops it). Reservations were cleared first, so R7 was free.
+- Terminal A / B run as two PostgreSQL sessions (psycopg, the lesson's SQL, A holding for 1 s): Omar's `FOR UPDATE` waited **0.91 s**; `pg_stat_activity` showed him with `wait_event_type = Lock`; afterwards his overlap check saw 1 and he inserted nothing. Repeated with two real psql sessions: B's `FOR UPDATE` took 701 ms, then saw 1.
+- Why a guard row: `FOR UPDATE` on the overlapping reservations would lock nothing (none exist at check time); a row per room always exists, so the lock always has a target.

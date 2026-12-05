@@ -73,6 +73,7 @@ why write skew is its own anomaly, and why Step 5 locks a guard row instead.
 | Repair | Did it stop the double booking? | What it cost, measured |
 |---|---|---|
 | In-process lock | With one instance, yes. With two, no. | Nothing, and it is worth nothing once there are two processes. One `threading.Lock` in the list store, held for one overlap check and one append: `python main.py --race` went from "Double booking!" to "Only one guest has R7." Two instances (5080 and 5081) on one PostgreSQL: both 201, R101 and R102 both Confirmed (Step 4 below). |
+| `SELECT ... FOR UPDATE` on a guard row | Yes | Omar waited **0.91 seconds** at his `FOR UPDATE` for a room he was never going to get (and 0.70 s in the plain-psql repeat, where B started 0.3 s after A). Every booking for a room queues behind the one in front, for as long as that transaction lasts. |
 
 A rule that several processes must obey has to live in the thing they all share:
 the database. A lock lives in one process's memory, and a second process has its
@@ -101,3 +102,45 @@ psql afterwards: R101 and R102, both R7, 2026-11-12 to 2026-11-14, Confirmed
 (2 rows). Not one line of code changed between Step 3 and Step 4. On this path
 the lock was never involved anyway: the API uses the PostgreSQL store, where
 nothing enforces the rule.
+
+## Step 5: SELECT ... FOR UPDATE on a guard row
+
+The guard table, created in psql (Reservations owns it; it never writes the
+rooms table, which belongs to Rooms):
+
+```sql
+CREATE TABLE room_booking_guard (
+    room    text PRIMARY KEY,
+    version integer NOT NULL DEFAULT 0
+);
+INSERT INTO room_booking_guard (room) VALUES ('R7'), ('R8');
+```
+
+Terminal A (Maya) and terminal B (Omar) ran the lesson's SQL as two PostgreSQL
+sessions, driven by a small timing script so the times are exact: A took the
+R7 guard row `FOR UPDATE`, ran the overlap check, held the transaction open for
+one second, inserted R101 and committed; B started 0.1 s after A. A third
+session looked at `pg_stat_activity` while B was stuck.
+
+```
+ 0.02s  Maya   BEGIN
+ 0.02s  Maya   SELECT ... FOR UPDATE returned, so Maya holds the lock on R7
+ 0.02s  Maya   overlap check sees 0
+ 0.12s  Omar   BEGIN
+ 0.12s  Omar   SELECT ... FOR UPDATE  ... waiting ...
+ 0.62s  psql   pg_stat_activity at 0.5 s: [(189, 'Lock', 'transactionid', "SELECT version FROM room_booking_guard WHERE room = 'R7' FOR")]
+ 1.02s  Maya   INSERT R101
+ 1.03s  Maya   COMMIT, which releases the lock
+ 1.03s  Omar   ... the wait ends, Omar now holds the lock
+ 1.03s  Omar   overlap check sees 1
+ 1.03s  Omar   refuses: Unavailable (COMMIT, nothing inserted)
+
+Confirmed reservations for R7: 1
+Omar waited 0.91 seconds for a room he was never going to get.
+```
+
+The same with two plain `psql` sessions (A holding with `SELECT pg_sleep(1)`,
+B started 0.3 s later with `\timing on`): B's `SELECT version ... FOR UPDATE`
+took **701.305 ms**, and its overlap check then answered **1**, so B inserted
+nothing. The wait is why the check says 1 and not 0: by the time B can read,
+Maya's row is committed and visible.
