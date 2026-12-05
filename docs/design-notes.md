@@ -159,3 +159,11 @@ test_api.py builds the web app with the list store and sends requests through Fa
 Result: `python -m unittest -v` → `Ran 12 tests ... OK` (8 behaviour + 4 API), `lint-imports` → `Contracts: 3 kept, 0 broken.`: 15 green.
 Broken on purpose: expected 201 instead of 409 for Omar → `FAIL: test_booking_answers_201_then_409_for_a_shared_night ... AssertionError: 201 != 409`; changed back, green again.
 (The pinned Starlette prints a `StarletteDeprecationWarning` about httpx in the TestClient; it is only a warning, the tests pass.)
+
+## PostgreSQL stores (Step 7)
+- `PostgresRoomCatalog` (rooms/internal.py) reads the rooms table: `[Room('R7', 'Standard'), Room('R8', 'Deluxe')]`.
+- `PostgresReservationStore` and `ReservationRow` (reservations/internal.py) keep the same five promises as the list store, with SQL;
+  `save_changes` copies each found reservation's status to its row and commits (the unit of work). BookingService is unchanged.
+- Tried once against the database inside a session that was rolled back: count 0, no overlap → save R101 → count 1, overlap True,
+  count_confirmed 1 → find R101 Confirmed, cancel True → find R999 None; after the rollback the table is empty again.
+- Checks: `Ran 12 tests ... OK` and `Contracts: 3 kept, 0 broken.` - the new classes are internal code, only main.py will name them.
