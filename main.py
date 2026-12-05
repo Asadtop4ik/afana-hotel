@@ -10,11 +10,10 @@ import threading
 import time
 from datetime import date
 
-from hotel_booking.booking import BookingResult, BookingService
-from hotel_booking.domain import DateRange, Guest
 from hotel_booking.notifications.internal import EmailNotificationSender
+from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest
+from hotel_booking.reservations.internal import InMemoryReservationStore
 from hotel_booking.rooms import Room
-from hotel_booking.stores import InMemoryReservationStore
 
 R7 = Room("R7", "Standard")
 R8 = Room("R8", "Deluxe")
