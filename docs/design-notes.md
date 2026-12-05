@@ -195,3 +195,6 @@ Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contr
 - The search builds the key, reads Redis first; on a hit it builds the rooms from the room list it already has (no unit of work, no database connection); on a miss it runs `find_free_rooms` and keeps a copy. Paging (limit/after) runs on the copy.
 - The wiring connects to Redis (`HOTEL_REDIS_PORT`, 16379 here) and `redis.ping()`s at start; test_api.py gives the cache a dictionary, so the tests need no Redis. Checks: `Ran 12 tests ... OK`, `Contracts: 3 kept`.
 - Two curl searches for 12–14 Nov → the same body twice, `GET /stats` → `{"searches":2,"databaseQueries":2,"cacheHits":1,"cacheMisses":1}`; `redis-cli KEYS "availability:*"` → one key `availability:v0:2026-11-12:2026-11-14` (value `R8`, TTL 30).
+
+## Measure with the cache (Step 4)
+- `redis-cli FLUSHALL` → `OK`, then the same 1,000 searches → `{"searches":1000,"databaseQueries":2,"cacheHits":999,"cacheMisses":1}`, average 2.4 ms, p95 2.7 ms (no cache: 4.4 ms, 4.9 ms). Both meet S1 (p95 ≤ 1 s); the cache removes 1,998 of 2,000 queries.
