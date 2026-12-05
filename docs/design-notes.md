@@ -52,3 +52,9 @@ Must stay the same:
   Code is hard to find and every change, whether about dates, storage, email or booking steps, touches the same file.
 - Noted, not fixed: the demo pause (`time.sleep(self.slow_step_seconds)`) sits inside `reserve()`.
   It is 0 in the normal app and stays on purpose so the race demo still works; it goes when the database arrives.
+
+## Proof
+Run after the last refactoring move (P03 output saved from `python3 hotel_booking.py` before the first move, compared with `diff`):
+- Tests: `python3 -m unittest -v` → `Ran 6 tests ... OK` — all 6 passed, and they passed after every one of the moves 5.1–5.5; no test body changed, only the import line and `new_service()`.
+- Demo: `python3 main.py` → the **same** nine lines as P03 (`diff` shows no difference), from `Free rooms 12-14 Nov: R7, R8` to `Confirmation emails sent: 2`.
+- Race: `python3 main.py --race` → **still double-booked**, as intended: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! Both requests checked before either one saved.` (3 runs, ≈ 0.66 s each, identical to P03). P09 fixes it.
