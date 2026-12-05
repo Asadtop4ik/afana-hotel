@@ -136,3 +136,9 @@ POST /reservations, DELETE /reservations/{id}) and five error titles in the Prob
    sentence for people and may be reworded at any time without breaking a client.
 3. Room type: not a fixed enum in the contract. It is catalog data that comes from the rooms table (Standard, Deluxe today),
    so the hotel can add a new type with an INSERT and no new API version.
+
+## Endpoints (Step 5, still the list store)
+Checked with curl after each endpoint (`curl -s -w "\n%{http_code}\n" ...`; curl.exe on Windows, curl on Linux):
+- Search 12–14 Nov → `200 {"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}`;
+  dates the wrong way round → `400 InvalidDates` ("checkOut must be after checkIn."); checkOut missing → `400 InvalidDates`
+  ("checkIn and checkOut must be dates such as 2026-11-12."); `limit=0` → `400 InvalidRequest`.
