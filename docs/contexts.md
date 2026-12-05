@@ -37,6 +37,10 @@ Job: knows which rooms the hotel sells.
 | Nightly price | What one night in the room costs; Deluxe costs more than Standard |
 | Out of service | The room is taken off sale (e.g. repairs) and is not offered to guests |
 
+Rules this context owns:
+- A room that is out of service is not offered to guests.
+- The nightly price depends on the room type (Deluxe costs more than Standard).
+
 ## Reservations
 
 Job: decides whether a guest gets a room for some nights, and keeps every reservation.
@@ -54,6 +58,11 @@ This is the core domain: correct bookings are the reason the hotel wants the app
 | Cancel | Withdraw a reservation by its id; it is kept as Cancelled |
 | Free rooms | Rooms with no Confirmed reservation sharing a night of the asked stay |
 
+Rules this context owns:
+- A room never has two Confirmed reservations that share a night.
+- Check-out must be after check-in.
+- Cancelling a reservation frees its nights for new bookings.
+
 ## Payments
 
 Job: takes deposits and records whether they were paid.
@@ -64,6 +73,10 @@ Job: takes deposits and records whether they were paid.
 | Paid | The deposit was taken successfully |
 | Declined | The payment provider refused the deposit |
 
+Rules this context owns:
+- The deposit is 30% of the stay's price.
+- Only a Paid deposit can be refunded.
+
 ## Notifications
 
 Job: tells guests what happened, by email or SMS.
@@ -73,6 +86,9 @@ Job: tells guests what happened, by email or SMS.
 | Confirmation message | The email or SMS that tells the guest their booking is confirmed: "R101 is confirmed: room R7, 12–14 November" |
 | Sent | The message reached the email or SMS provider |
 | Failed | The message could not be sent; it is recorded, and the reservation does not change |
+
+Rules this context owns:
+- A failed message is recorded as Failed and never changes the reservation (R6).
 
 ## Same word, different meaning
 
@@ -86,3 +102,23 @@ If Notifications could change a reservation's status to Failed, one failed SMS w
 Confirmed R101 into Failed, R7 would look free for 12–14 Nov and Maya would lose her room because of
 a message, which breaks rule R6 (a failed confirmation never cancels or changes the booking).
 So each context keeps its own status, next to the rules that change it.
+
+## Rule owners
+
+Each rule has exactly one owner: the context that keeps all the data the rule reads.
+
+| Card | Rule | Owner | Why this owner |
+|---|---|---|---|
+| 1 | A room never has two Confirmed reservations that share a night. | Reservations | It keeps every reservation of the room, so it can check them all together. |
+| 2 | Check-out must be after check-in. | Reservations | The stay is its word, and it refuses wrong dates before anything else happens. |
+| 3 | Cancelling a reservation frees its nights for new bookings. | Reservations | It keeps the reservation status, and only Confirmed reservations block a room; Cancelled ones do not. |
+| 4 | A room that is out of service is not offered to guests. | Rooms | It keeps which rooms are on sale, so it only lists rooms in service. |
+| 5 | The nightly price depends on the room type (Deluxe costs more than Standard). | Rooms | It keeps each room's type and price. |
+| 6 | The deposit is 30% of the stay's price. | Payments | Money rules belong to Payments; it asks Rooms for the nightly price. |
+| 7 | Only a Paid deposit can be refunded. | Payments | It keeps each deposit's status (Paid or Declined). |
+| 8 | A failed message is recorded as Failed and never changes the reservation. | Notifications | It keeps the message status (Sent or Failed); Reservations' status is not its data (rule R6). |
+
+In our P04 code cards 1–3 already live in Reservations' classes: `Reservation.blocks` (card 1 and 3,
+only CONFIRMED blocks), `DateRange.is_valid` (card 2) and `Reservation.cancel` (card 3). Card 8 is
+half there: `BookingService.reserve` catches the sender's error and keeps the booking
+(`notification_failed=True`); recording Failed comes with Notifications' own model.
