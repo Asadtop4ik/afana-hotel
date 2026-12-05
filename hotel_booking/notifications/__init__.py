@@ -1,4 +1,5 @@
-"""Notifications: telling guests what happened. Public contract: Confirmation and NotificationSender."""
+"""Notifications: telling guests what happened. Public contract: Confirmation, NotificationSender
+and the four counters a queued sender publishes."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,3 +21,16 @@ class NotificationSender(Protocol):
     """Notifications' public contract: "tell the guest". How the message travels is its own business."""
 
     def send_confirmation(self, confirmation: Confirmation) -> None: ...
+
+
+@dataclass(frozen=True)
+class NotificationCounts:
+    """What a queued sender has promised, refused, finished and still owes.
+
+    Once nothing is in flight, accepted == completed + queued. If that ever fails to hold, work
+    has been lost somewhere, and these counters are the only place it would show.
+    """
+    accepted: int
+    rejected: int
+    completed: int
+    queued: int
