@@ -58,3 +58,5 @@ Run after the last refactoring move (P03 output saved from `python3 hotel_bookin
 - Tests: `python3 -m unittest -v` → `Ran 6 tests ... OK` — all 6 passed, and they passed after every one of the moves 5.1–5.5; no test body changed, only the import line and `new_service()`.
 - Demo: `python3 main.py` → the **same** nine lines as P03 (`diff` shows no difference), from `Free rooms 12-14 Nov: R7, R8` to `Confirmation emails sent: 2`.
 - Race: `python3 main.py --race` → **still double-booked**, as intended: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! Both requests checked before either one saved.` (3 runs, ≈ 0.66 s each, identical to P03). P09 fixes it.
+
+# P06 design notes
