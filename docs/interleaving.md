@@ -75,6 +75,7 @@ why write skew is its own anomaly, and why Step 5 locks a guard row instead.
 | In-process lock | With one instance, yes. With two, no. | Nothing, and it is worth nothing once there are two processes. One `threading.Lock` in the list store, held for one overlap check and one append: `python main.py --race` went from "Double booking!" to "Only one guest has R7." Two instances (5080 and 5081) on one PostgreSQL: both 201, R101 and R102 both Confirmed (Step 4 below). |
 | `SELECT ... FOR UPDATE` on a guard row | Yes | Omar waited **0.91 seconds** at his `FOR UPDATE` for a room he was never going to get (and 0.70 s in the plain-psql repeat, where B started 0.3 s after A). Every booking for a room queues behind the one in front, for as long as that transaction lasts. |
 | Optimistic version checking | Yes | **Nobody waited.** Both sessions read `version = 0` without a lock (no statement took longer than 1.9 ms); the loser's `UPDATE ... WHERE version = 0` matched 0 rows, so it rolled back and did its work a second time (Maya: 2 attempts, Omar: 1). Cheap when clashes are rare, wasteful when they are common. |
+| Exclusion constraint | Yes - with one instance and with two | Only covers a rule that fits inside one table; the refusal arrives as a constraint violation (SQLSTATE 23P01) the app must turn into a readable 409; and it could not be switched on until the rows that already broke it were cleaned up (R102 cancelled). Every reservation write also maintains a GiST index. |
 
 A rule that several processes must obey has to live in the thing they all share:
 the database. A lock lives in one process's memory, and a second process has its
@@ -189,3 +190,85 @@ question, and the timings say exactly how they differ: one makes the loser
 Neither is wrong. Which one is better depends on how often two guests really do
 reach for the same room at the same moment - for a hotel, rarely. What both share
 is that they only protect code that remembers to use them.
+
+## Step 7: the exclusion constraint
+
+```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+ALTER TABLE reservations
+    ADD CONSTRAINT reservations_no_overlap
+    EXCLUDE USING gist (
+        room WITH =,
+        daterange(check_in, check_out, '[)') WITH &&
+    ) WHERE (status = 'Confirmed');
+```
+
+### What it took to turn the constraint on
+
+The constraint could not simply be added. Steps 5 and 6 had cleaned the table,
+so I first re-ran the Step 4 race (two instances, no constraint yet) to put
+Step 1's state back: R101 and R102, both Confirmed for R7, 12-14 Nov. Then:
+
+- Without btree_gist: `ERROR:  data type text has no default operator class for access method "gist"`.
+- With btree_gist, over the double booking:
+
+```
+ERROR:  could not create exclusion constraint "reservations_no_overlap"
+DETAIL:  Key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)) conflicts with key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)).
+```
+
+So one of the two bookings had to be cancelled first
+(`UPDATE reservations SET status = 'Cancelled' WHERE id = 'R102';`), and only then
+did the same statement print `ALTER TABLE`. That is what adding a constraint to a
+real database is always like: the rule has been broken for as long as it went
+unenforced, and the broken rows are still there. In a real hotel somebody would
+have to telephone one of the two guests. The guard table was dropped afterwards
+(`DROP TABLE room_booking_guard;`).
+
+### No code path can get round it
+
+Typed straight into psql, with the app not involved at all:
+
+```
+INSERT INTO reservations (id, guest_name, guest_email, room, check_in, check_out, status)
+VALUES ('R999', 'Direct Insert', 'direct@example.com', 'R7', '2026-11-13', '2026-11-15', 'Confirmed');
+
+ERROR:  conflicting key value violates exclusion constraint "reservations_no_overlap"
+DETAIL:  Key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-13,2026-11-15)) conflicts with existing key (room, daterange(check_in, check_out, '[)'::text))=(R7, [2026-11-12,2026-11-14)).
+```
+
+### The race, repaired
+
+The app maps 23P01 on `reservations_no_overlap` to `OverlapRejected`, and
+`BookingService` answers `Unavailable`. Reservations reset, then the very same
+commands as Step 4, two instances (5080 and 5081), `HOTEL_SLOW_STEP=1`:
+
+```
+Two bookings for R7, 2026-11-12 to 2026-11-14, sent at the same moment.
+Maya -> http://localhost:5080   Omar -> http://localhost:5081
+
+Maya -> 201 Created   {"id":"R101","status":"Confirmed","notificationFailed":false}
+Omar -> 409 Conflict  {"title":"Unavailable","status":409,"detail":"The room is booked for at least one night of this stay."}
+
+Confirmed reservations for R7 on 12-14 Nov: 1
+CORRECT: one booking was accepted and one was refused.
+```
+
+Omar's instance reported `"databaseQueries":3` in `GET /stats`: the pre-check
+(it still said "free"), `nextval`, and the INSERT the constraint refused. So the
+409 came from the database rule, not from the pre-check. With one instance the
+output is the same (one 201, one 409). psql: exactly one Confirmed row for R7,
+R101. The sequence's last value is 102: Omar's id was handed out and not given
+back, as a sequence should.
+
+Before the repair the same commands gave R101 and R102, both Confirmed (2 rows).
+
+## What I kept
+
+The exclusion constraint, with the pre-check left in front of it. The constraint
+is the only one of the four that no code path can forget: a new endpoint, a
+background job, a migration script or somebody typing `INSERT` into `psql` all
+hit it. The pre-check stays so that the ordinary case still answers a clean
+`409 Unavailable` with a readable message. The decision is recorded in
+`docs/adr-003-booking-concurrency.md`.
