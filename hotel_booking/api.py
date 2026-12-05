@@ -1,6 +1,7 @@
 # hotel_booking/api.py
 """The HTTP API: three endpoints that turn HTTP requests into BookingService calls and back,
-and GET /stats with what the searches cost.
+and GET /stats with what the searches cost. The search is cached in Redis (api_cache.py);
+a successful booking or cancel raises the cache version.
 
 It lives outside the four modules and uses only their public contracts. main.py decides
 which store the endpoints use, through unit_of_work.
@@ -164,6 +165,8 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats, cache:
 
         with unit_of_work() as service:
             result = service.reserve(Guest(body["guestName"], body["guestEmail"]), room, DateRange(check_in, check_out))
+        if result.outcome == "Accepted":
+            cache.invalidate()  # after the unit of work: the booking is saved in PostgreSQL
         return to_http(result)
 
     @app.delete("/reservations/{reservation_id}")
@@ -172,6 +175,7 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats, cache:
             cancelled = service.cancel(reservation_id)
         if not cancelled:
             return problem(404, "NotFound", f"There is no confirmed reservation {reservation_id}.")
+        cache.invalidate()  # after the unit of work: the cancel is saved in PostgreSQL
         return Response(status_code=204)
 
     return app
