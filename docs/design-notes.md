@@ -529,3 +529,12 @@ the reads that may be a moment old.
   ```
 - The note is a cookie, not a list in the app's memory, because there can be two instances (P09): the cookie arrives at whichever
   instance answers. It ends with the device: Maya on her laptop has no cookie and reads the replica like anybody else.
+
+## Step 5 · When a machine stops
+- Two lines in docs/replica-lag.md: (1) replica stopped, asynchronous: reads answered by the primary, a booking 201 in 5 ms - the app
+  carried on. (2) remote_apply + replica stopped: Ali's booking waited in `SyncRep` on COMMIT, curl gave up after 10 s with no answer,
+  the row was invisible (count 0) until the replica came back, then saved (count 1, R105). Settings reset → `async`.
+- Ali's experiment is P11's lost reply again: the server did the work and the client never heard. Had his phone sent an
+  Idempotency-Key, the retry would have answered R105 instead of a 409. `statement_timeout` would not have helped: it covers the
+  statement, not the wait after COMMIT. A single commit cost ~2.0 ms without waiting and ~2.4 ms with it on one laptop - the wait
+  is cheap here, the real cost is that a stopped replica stops every booking.
