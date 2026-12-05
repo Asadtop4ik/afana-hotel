@@ -17,8 +17,11 @@ python3 -m unittest -v       # 8 tests (test_booking_service.py)
 docs/
   requirements.md            requirements R1–R6 with checks and proof lines
   design-notes.md            answers from each lesson step (P03 race, P04 refactoring, SOLID, proof)
-  diagrams.drawio            6 UML pages: Use cases, Classes, Sequence - book, Sequence - cancel,
-                             Activity - book, Classes - after (open in app.diagrams.net)
+  quality-scenarios.md       stakeholders and quality scenarios S1–S6, each with a measure
+  contexts.md                bounded contexts Rooms, Reservations, Payments, Notifications:
+                             words, rules and rule owners, what crosses each border
+  diagrams.drawio            7 pages: Use cases, Classes, Sequence - book, Sequence - cancel,
+                             Activity - book, Classes - after, Context map (open in app.diagrams.net)
 hotel_booking/
   domain.py                  DateRange, Guest, Room, ReservationStatus, Reservation
   stores.py                  ReservationStore protocol + InMemoryReservationStore
@@ -32,3 +35,4 @@ test_booking_service.py      characterization tests + R6 (failed message) + SMS 
 
 - P03 — from requirements to the first code: done (tag `p03-done`)
 - P04 — refactoring with SOLID, same behaviour, dependencies behind interfaces: done (tag `p04-done`)
+- P05 — split the hotel into bounded contexts (design only, code unchanged, same 8 tests): done (tag `p05-done`)
