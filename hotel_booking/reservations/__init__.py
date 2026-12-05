@@ -1,5 +1,8 @@
-"""Reservations: who has which room for which nights. Owns the booking rule."""
+"""Reservations: who has which room for which nights. Owns the booking rule, and (P11) the idempotency keys
+that let a booking be retried safely."""
 from hotel_booking.reservations.booking import BookingResult, BookingService, OverlapRejected, ReservationStore
 from hotel_booking.reservations.domain import DateRange, Guest, Reservation, ReservationStatus
+from hotel_booking.reservations.idempotency import IdempotencyStore, KeyClaim
 
-__all__ = ["BookingResult", "BookingService", "DateRange", "Guest", "OverlapRejected", "Reservation", "ReservationStatus", "ReservationStore"]
+__all__ = ["BookingResult", "BookingService", "DateRange", "Guest", "IdempotencyStore", "KeyClaim", "OverlapRejected",
+           "Reservation", "ReservationStatus", "ReservationStore"]
