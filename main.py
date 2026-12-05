@@ -17,7 +17,7 @@ import uvicorn
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from hotel_booking.api import create_app
+from hotel_booking.api import CountingReservationStore, Stats, create_app
 from hotel_booking.notifications.internal import EmailNotificationSender
 from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest
 from hotel_booking.reservations.internal import InMemoryReservationStore, PostgresReservationStore
@@ -87,16 +87,17 @@ def run_api() -> None:
     engine = create_engine(f"postgresql+psycopg://hotel:hotel@localhost:{os.getenv('HOTEL_DB_PORT', '5432')}/hotel")
     rooms = PostgresRoomCatalog(engine).all()
     email = EmailNotificationSender()
+    stats = Stats()
 
     @contextmanager
     def unit_of_work():
-        # One request: a fresh store over its own session; save what changed at the end.
+        # One request: a fresh store over its own session, counted for GET /stats; save what changed at the end.
         with Session(engine) as session:
             store = PostgresReservationStore(session, rooms)
-            yield BookingService(rooms, store, email)
+            yield BookingService(rooms, CountingReservationStore(store, stats), email)
             store.save_changes()
 
-    uvicorn.run(create_app(rooms, unit_of_work), host="localhost", port=5080)
+    uvicorn.run(create_app(rooms, unit_of_work, stats), host="localhost", port=5080)
 
 
 if __name__ == "__main__":

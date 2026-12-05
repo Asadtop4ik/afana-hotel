@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
-from hotel_booking.api import create_app
+from hotel_booking.api import CountingReservationStore, Stats, create_app
 from hotel_booking.notifications.internal import EmailNotificationSender
 from hotel_booking.reservations import BookingService
 from hotel_booking.reservations.internal import InMemoryReservationStore
@@ -23,13 +23,14 @@ OMAR = {"guestName": "Omar", "guestEmail": "omar@example.com", "room": "R7", "ch
 
 def new_client() -> TestClient:
     """The web app with the in-memory store; FastAPI's TestClient sends the requests without a network."""
-    service = BookingService([R7, R8], InMemoryReservationStore(), EmailNotificationSender())
+    stats = Stats()
+    service = BookingService([R7, R8], CountingReservationStore(InMemoryReservationStore(), stats), EmailNotificationSender())
 
     @contextmanager
     def unit_of_work():
         yield service  # a list in memory has nothing to save at the end of a request
 
-    return TestClient(create_app([R7, R8], unit_of_work))
+    return TestClient(create_app([R7, R8], unit_of_work, stats))
 
 
 class ApiTests(unittest.TestCase):
