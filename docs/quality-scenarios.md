@@ -51,7 +51,7 @@ Already proven for one booking by `test_a_failed_confirmation_keeps_the_booking`
 | Artifact | BookingService.reserve and the reservation store |
 | Response | In each pair one guest gets Confirmed, the other gets Unavailable |
 | Measure | Exactly 1 Confirmed reservation per pair; 0 double bookings |
-| Checked in | P09 (today `python3 main.py --race` still double-books on purpose) |
+| Checked in | P09: one pair through `tools/race_http.py`, with one instance and with two, gives one 201 and one 409 and exactly 1 Confirmed row (the exclusion constraint `reservations_no_overlap`, ADR-003); `--race` prints "Only one guest has R7."; two tests in test_api.py. The 100-pair load is left for P23. |
 
 ## S4 · Security: a guest cannot read someone else's reservation
 

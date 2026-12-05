@@ -291,3 +291,13 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 
 ## Step 8 · ADR-003
 - docs/adr-003-booking-concurrency.md: Context (rule, race, write skew, pointer to docs/interleaving.md), Decision (the constraint and its SQL, pre-check kept, 23P01 mapped to 409, the sequence), Alternatives (in-process lock: fails with two instances; FOR UPDATE: loser waited 0.91 s; optimistic: nobody waited, loser redid its work; Serializable), Consequences (including that the constraint would not switch on until R102 was cancelled), When to revisit.
+
+## Check
+- `python -m unittest -v` → `Ran 16 tests ... OK` and `lint-imports` → `Contracts: 3 kept, 0 broken.`: 19 green.
+- `--race` → `Maya: Accepted R101`, `Omar: Unavailable`, `Only one guest has R7.` (it used to say "Double booking!"). `--demo` prints the same nine lines.
+- Race tool, one instance and two instances (5080 + 5081): one `201 Created`, one `409 Conflict`; psql: exactly one Confirmed row for R7.
+- Direct INSERT in psql → `conflicting key value violates exclusion constraint "reservations_no_overlap"`.
+- Through the API afterwards (no slow step): `DELETE /reservations/R101` → 204, Maya books R7 12-14 Nov again → `201 R103` (a Cancelled row blocks nothing: the constraint's `WHERE (status = 'Confirmed')`), Omar for 13-15 → 409. `tools/measure.py` still works: 1,000 searches, average 2.3 ms, p95 2.6 ms.
+- docs/interleaving.md has the trace and all four repairs with their costs; docs/adr-003-booking-concurrency.md the decision; db/init.sql btree_gist, the named constraint and the sequence.
+- Not done: docs/l05-notes.md does not exist in this repo, so there was no L05 answer to re-read.
+- Database left with R101 (Cancelled) and R103 (Confirmed), both R7 12-14 Nov; `room_booking_guard` dropped; Redis cache as the last searches left it.
