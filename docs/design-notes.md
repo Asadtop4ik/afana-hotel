@@ -301,3 +301,10 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - docs/interleaving.md has the trace and all four repairs with their costs; docs/adr-003-booking-concurrency.md the decision; db/init.sql btree_gist, the named constraint and the sequence.
 - Not done: docs/l05-notes.md does not exist in this repo, so there was no L05 answer to re-read.
 - Database left with R101 (Cancelled) and R103 (Confirmed), both R7 12-14 Nov; `room_booking_guard` dropped; Redis cache as the last searches left it.
+
+# P10 design notes
+
+## Start
+- `docker compose up -d`: afana-hotel-db-1 (PostgreSQL 18, localhost:15432) and afana-hotel-cache-1 (Redis 8, localhost:16379) already running.
+- P09 checks: `python -m unittest` → `Ran 16 tests ... OK`, `lint-imports` → `Contracts: 3 kept, 0 broken.` = 19 green.
+- Re-read ADR-003's Consequences: the booking rule is now in the database. Nothing in P10 changes it; P10 is about what the request does after the reservation is saved.
