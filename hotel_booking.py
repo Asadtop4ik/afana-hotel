@@ -82,3 +82,21 @@ class ReservationStore:
 
     def count_confirmed(self, room: Room, stay: DateRange) -> int:
         return sum(1 for row in self._rows if row.blocks(room, stay))
+
+
+# Simulated: sends nothing and needs no network. P04 moves this dependency behind an interface.
+class EmailSender:
+    def __init__(self) -> None:
+        self.sent = 0
+
+    def send_confirmation(self, reservation: Reservation) -> None:
+        self.sent += 1
+
+
+@dataclass(frozen=True)
+class BookingResult:
+    outcome: str
+    reservation_id: str | None = None
+
+    def __str__(self) -> str:
+        return self.outcome if self.reservation_id is None else f"{self.outcome} {self.reservation_id}"
