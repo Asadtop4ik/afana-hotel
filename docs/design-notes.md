@@ -366,3 +366,10 @@ instance; today adds ADR-005 beside it.
   gives up after 1 s (`curl exit 28`, no answer), the app finishes the booking anyway; the retry with the same key gets
   `HTTP/1.1 409 Conflict {"title":"Unavailable",...}`, and psql shows exactly one Confirmed row, `R351 | Maya | R7 | 2026-11-12 | 2026-11-14`.
   Maya's phone says no room; the hotel holds R351 for her.
+
+## Step 2 · A table for the keys
+- `db/init.sql` gains `idempotency_keys (key text PRIMARY KEY, request_hash text NOT NULL, reservation_id text, created_at timestamptz DEFAULT now())`,
+  after the `reservation_ids` sequence (before the two room rows, which stay last).
+- `docker compose down -v` (volume `afana-hotel_hotel-data` removed), `docker compose up -d`; `\d idempotency_keys` shows the four
+  columns and `"idempotency_keys_pkey" PRIMARY KEY, btree (key)`. The reservations table is empty again (R101, R103, R349, R351 gone).
+- Checks: 19 green tests + 3 contracts, and the Step 1 test still fails (`201 != 409`) - nothing uses the table yet.
