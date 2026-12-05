@@ -227,3 +227,27 @@ Containers left running: `afana-hotel-db-1` (PostgreSQL 18, host port 15432, vol
 - 1.1 The id sequence: `CREATE SEQUENCE reservation_ids START 101;` added to db/init.sql (after the reservations table) and run in the running database, followed by `SELECT setval('reservation_ids', GREATEST(101, (SELECT count(*) FROM reservations) + 101), false);` → `103` (P08 left two rows, R101 and R102, so the next id would be R103). Why: ids were "R" + the row count, so two requests that count before either saves both get R101 and the second INSERT fails on the primary key - a second race hiding the one this practice is about.
 - 1.2 The store hands out the id: `ReservationStore.next_reservation_id()` added to the contract; `PostgresReservationStore` answers `R` + `nextval('reservation_ids')`, `InMemoryReservationStore` counts its rows under a `threading.Lock`; `CountingReservationStore` passes it on (one database question). `reserve` uses it instead of `R{101 + count()}`. Checks still 14 tests OK + 3 contracts kept.
 - 1.3 The wiring reads `HOTEL_SLOW_STEP` (seconds to wait between the check and the save, default 0, passed to `BookingService(slow_step_seconds=...)`) and `HOTEL_PORT` (default 5080; Step 4 starts a second instance on 5081). `--demo` still prints the same nine lines.
+- 1.4 `tools/race_http.py`: a warm-up `GET /stats`, then Maya's POST and, 500 ms later, Omar's POST for R7 12-14 Nov; prints both answers and how many were accepted. Optional argument: the base URL for Omar's request (Step 4).
+- Run (after a reset of the P08 rows: `DELETE FROM reservations; SELECT setval('reservation_ids', 101, false);` and `redis-cli FLUSHALL`, so the ids match the slides and R7 is free): terminal 1 `HOTEL_DB_PORT=15432 HOTEL_REDIS_PORT=16379 HOTEL_SLOW_STEP=1 .venv/bin/python main.py`, terminal 3 `.venv/bin/python tools/race_http.py`:
+
+```
+Two bookings for R7, 2026-11-12 to 2026-11-14, sent at the same moment.
+
+Maya -> 201 Created   {"id":"R101","status":"Confirmed","notificationFailed":false}
+Omar -> 201 Created   {"id":"R102","status":"Confirmed","notificationFailed":false}
+
+Confirmed reservations for R7 on 12-14 Nov: 2
+DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
+```
+
+- psql (`SELECT id, room, check_in, check_out, status FROM reservations WHERE room = 'R7' AND status = 'Confirmed' ORDER BY id;`):
+
+```
+  id  | room |  check_in  | check_out  |  status
+------+------+------------+------------+-----------
+ R101 | R7   | 2026-11-12 | 2026-11-14 | Confirmed
+ R102 | R7   | 2026-11-12 | 2026-11-14 | Confirmed
+(2 rows)
+```
+
+- Two Confirmed rows for one room and the same nights, and both ids came from the sequence (no primary-key error hides the real race any more). Nothing has been repaired yet; the checks are still 17 green. The double booking stays in the table on purpose: Step 7 needs it.
