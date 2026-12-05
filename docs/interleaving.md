@@ -72,4 +72,32 @@ why write skew is its own anomaly, and why Step 5 locks a guard row instead.
 
 | Repair | Did it stop the double booking? | What it cost, measured |
 |---|---|---|
-| In-process lock | (after Step 4) | Almost nothing: one `threading.Lock` in the list store, held for one overlap check and one append. `python main.py --race` went from "Double booking!" (Maya: Accepted R101, Omar: Accepted R102) to "Only one guest has R7." (Maya: Accepted R101, Omar: Unavailable). |
+| In-process lock | With one instance, yes. With two, no. | Nothing, and it is worth nothing once there are two processes. One `threading.Lock` in the list store, held for one overlap check and one append: `python main.py --race` went from "Double booking!" to "Only one guest has R7." Two instances (5080 and 5081) on one PostgreSQL: both 201, R101 and R102 both Confirmed (Step 4 below). |
+
+A rule that several processes must obey has to live in the thing they all share:
+the database. A lock lives in one process's memory, and a second process has its
+own.
+
+## Step 4: two instances, one database
+
+Instance 1 on http://localhost:5080 and instance 2 on http://localhost:5081
+(`HOTEL_PORT=5081`), both with `HOTEL_SLOW_STEP=1`, both on PostgreSQL port 15432
+and Redis port 16379. Both answered `GET /stats` with
+`{"searches":0,"databaseQueries":0,"cacheHits":0,"cacheMisses":0}`. Then
+`python tools/race_http.py http://localhost:5081`:
+
+```
+Two bookings for R7, 2026-11-12 to 2026-11-14, sent at the same moment.
+Maya -> http://localhost:5080   Omar -> http://localhost:5081
+
+Maya -> 201 Created   {"id":"R101","status":"Confirmed","notificationFailed":false}
+Omar -> 201 Created   {"id":"R102","status":"Confirmed","notificationFailed":false}
+
+Confirmed reservations for R7 on 12-14 Nov: 2
+DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
+```
+
+psql afterwards: R101 and R102, both R7, 2026-11-12 to 2026-11-14, Confirmed
+(2 rows). Not one line of code changed between Step 3 and Step 4. On this path
+the lock was never involved anyway: the API uses the PostgreSQL store, where
+nothing enforces the rule.

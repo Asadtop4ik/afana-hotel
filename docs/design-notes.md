@@ -261,3 +261,8 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - `python main.py --race` before: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking!`. After: `Maya: Accepted R101`, `Omar: Unavailable`, `Confirmed reservations for R7 on 12-14 Nov: 1`, `Only one guest has R7.`
 - A real lock is needed in Python: FastAPI/uvicorn serve sync endpoints on several threads at once, and `time.sleep` in the slow step lets another thread run between the check and the append.
 - What it protects: one process's own threads. What it knows about a second copy of the app: nothing. Checks: 14 tests OK + 3 contracts kept.
+
+## Step 4 · A second instance
+- Second instance on port **5081** (`HOTEL_PORT=5081`; 5080 and 5081 were both free on this laptop), both with `HOTEL_SLOW_STEP=1`, `HOTEL_DB_PORT=15432`, `HOTEL_REDIS_PORT=16379`. Both `/stats` answered.
+- `python tools/race_http.py http://localhost:5081` (reservations reset first): Maya -> 5080 `201 R101`, Omar -> 5081 `201 R102`, `DOUBLE BOOKED`; psql: 2 Confirmed rows for R7. The app logs show one `POST /reservations ... 201 Created` in each instance.
+- Where does a rule have to live if several processes must obey it? In the thing they share: the database. Recorded in docs/interleaving.md.
