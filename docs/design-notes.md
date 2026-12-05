@@ -439,3 +439,11 @@ instance; today adds ADR-005 beside it.
   come back together, which is the whole point; without jitter all three would arrive at 100, 300, 700 and 1500 ms.
 - Only the caller retries: the app itself never retries a request, and httpx does not retry by default, so one logical booking is at most
   the attempts `with_backoff` makes - no layer multiplies them. The one retry inside the app is the deadlocked INSERT (once, Step 4).
+
+## Step 7 · ADR-005
+- docs/adr-005-idempotent-booking.md: Context (the three cases a client cannot tell apart, and the 409 for R351 we reproduced),
+  Decision (header, key made once per intention, one transaction, 23505 → stored hash compared → 201 or 422, the concurrent case,
+  the deadlock retry, `with_backoff`), Consequences (the table, the 24-hour key lifetime and the cleanup DELETE that is not scheduled
+  yet, the explicit transaction, one database only, the email still handed over before COMMIT, the constraint still needed) and
+  Rejected (check for a matching booking, ask before retrying, key in its own transaction, 200/409 for a repeat, book anyway on a
+  different body, retry without jitter or deadline).
