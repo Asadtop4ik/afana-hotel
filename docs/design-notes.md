@@ -66,3 +66,21 @@ Run before any code moved (end of P04/P05 code, `git` tag `p05-done`):
 - Tests: `python3 -m unittest -v` → `Ran 8 tests ... OK` — all 8 green.
 - Demo: `python3 main.py` → the nine lines from `Free rooms 12-14 Nov: R7, R8` through `Maya books R7 12-14 Nov: Accepted R101`, `Omar books R7 13-15 Nov: Unavailable`, `Nora books R7 14-16 Nov: Accepted R102`, `Omar books R8 15-15 Nov: InvalidDates`, `Free rooms 12-14 Nov: R8`, `Maya cancels R101: True`, `Free rooms 12-14 Nov: R7, R8` to `Confirmation emails sent: 2`.
 - Race: `python3 main.py --race` → still double-booked: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! Both requests checked before either one saved.` (≈ 0.67 s). P09 fixes it.
+
+## Modules
+| Module | Public contract (others may use) | Internal code (only the module, the wiring and the tests) |
+|---|---|---|
+| Rooms | Room, the room catalog promise (RoomCatalog) | InMemoryRoomCatalog |
+| Reservations | BookingService, BookingResult, Reservation, DateRange, Guest, ReservationStatus, the store promise (ReservationStore) | InMemoryReservationStore |
+| Payments | PaymentStatus, the payment service promise (PaymentService) | SimulatedPaymentService |
+| Notifications | Confirmation, the notification sender promise (NotificationSender) | EmailNotificationSender, SmsNotificationSender |
+
+In Python each module is a package (`hotel_booking/rooms/`, `reservations/`, `payments/`, `notifications/`):
+its `__init__.py` (and for Rooms `catalog.py`, for Reservations `booking.py` and `domain.py`) is the contract,
+`internal.py` holds the internal classes. Python itself does not stop anyone importing `internal.py`;
+the import-linter contracts from Step 6 keep the border.
+
+Note from Step 2: an empty `hotel_booking/notifications/__init__.py` would hide the P04 file
+`hotel_booking/notifications.py` (Python finds the package before the module with the same name), and
+the tests would go red. So the P04 file moved, unchanged, into the package as its `__init__.py`;
+Step 3 turns it into the Notifications contract. Tests after Step 2: still 8 passing.
