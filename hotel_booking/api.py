@@ -8,6 +8,10 @@ P11: POST /reservations reads an optional Idempotency-Key header. A request that
 in the same transaction as the booking, so a retry after a lost reply cannot book twice. Every handler hands
 its answer back to the unit of work, which commits on a 2xx and rolls back otherwise.
 
+P12: GET /reservations/{id} is the guest's booking page. It and the search on a cache miss are reads that may be a
+moment old, so they run through `reads`, which may answer from the replica; every such answer says which database
+answered in the Hotel-Read-From header. Writes keep the unit of work, on the primary, untouched.
+
 It lives outside the four modules and uses only their public contracts. main.py decides
 which store the endpoints use, through unit_of_work.
 """
@@ -25,6 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
 from hotel_booking.api_cache import AvailabilityCache
+from hotel_booking.api_reads import ReadAnswer, ReadFrom, ReadWork
 from hotel_booking.notifications import NotificationCounts
 from hotel_booking.reservations import (BookingResult, BookingService, DateRange, Guest, IdempotencyStore, Reservation,
                                         ReservationStore)
@@ -34,6 +39,9 @@ from hotel_booking.rooms import Room
 # idempotency keys, both on one transaction, and returns the answer. A 2xx answer commits, anything else rolls back.
 Work = Callable[[BookingService, IdempotencyStore], Response]
 UnitOfWork = Callable[[Work], Response]
+
+# P12: which database answered a read - primary or replica. A search that Redis answered has none.
+READ_FROM_HEADER = "Hotel-Read-From"
 
 FIELDS = ("guestName", "guestEmail", "room", "checkIn", "checkOut")
 BODY_DETAIL = "The body must be JSON with guestName, guestEmail, room, checkIn and checkOut."
@@ -121,7 +129,13 @@ def to_http(result: BookingResult) -> JSONResponse:
     return problem(400, "InvalidDates", "checkOut must be after checkIn.")
 
 
-def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats, cache: AvailabilityCache,
+def answered(read: ReadAnswer) -> Response:
+    """P12: the read's answer, labelled with the database that answered it."""
+    read.result.headers[READ_FROM_HEADER] = read.read_from.value
+    return read.result
+
+
+def create_app(rooms: list[Room], unit_of_work: UnitOfWork, reads: ReadWork, stats: Stats, cache: AvailabilityCache,
                notification_counts: Callable[[], NotificationCounts] | None = None) -> FastAPI:
     # docs/openapi.yaml is the contract, so FastAPI must not publish one of its own.
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
@@ -176,12 +190,26 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats, cache:
 
         stats.add("cacheMisses")
 
-        def search(service: BookingService, _keys: IdempotencyStore) -> Response:
+        def search(service: BookingService) -> Response:
             free = service.find_free_rooms(stay)
             cache.set(key, ",".join(sorted(room.number for room in free)))
             return answer(free)
 
-        return unit_of_work(search)
+        # P12: a search may be a moment old, so on a miss it reads through `reads` (Step 3: the replica).
+        return answered(reads(ReadFrom.REPLICA, search))
+
+    # P12: one reservation - the guest's booking page. Step 3: it always reads the replica.
+    @app.get("/reservations/{reservation_id}")
+    def read_reservation(reservation_id: str) -> Response:
+        def find(service: BookingService) -> JSONResponse:
+            found = service.find_reservation(reservation_id)
+            if found is None:
+                return problem(404, "NotFound", f"There is no reservation {reservation_id}.")
+            return JSONResponse({"id": found.id, "room": found.room.number,
+                                 "checkIn": found.stay.check_in.isoformat(),
+                                 "checkOut": found.stay.check_out.isoformat(), "status": found.status.value})
+
+        return answered(reads(ReadFrom.REPLICA, find))
 
     @app.post("/reservations")
     def reserve(body: Any = Body(None), idempotency_key: str | None = Header(None)) -> Response:

@@ -13,8 +13,9 @@ from datetime import date
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hotel_booking.api import CountingReservationStore, Stats, create_app
+from hotel_booking.api import READ_FROM_HEADER, CountingReservationStore, Stats, create_app
 from hotel_booking.api_cache import AvailabilityCache
+from hotel_booking.api_reads import ReadAnswer, ReadFrom
 from hotel_booking.api_retry import with_backoff
 from hotel_booking.notifications import Confirmation
 from hotel_booking.notifications.internal import EmailNotificationSender, QueuedNotificationSender
@@ -48,10 +49,16 @@ class InMemoryKeyValueStore:
         self._values[key] = str(int(self._values.get(key, "0")) + 1)
 
 
-def new_app(slow_step_seconds: float = 0) -> tuple[FastAPI, InMemoryReservationStore]:
+def new_app(slow_step_seconds: float = 0, replica_is_behind: bool = False) -> tuple[FastAPI, InMemoryReservationStore]:
     """The web app with the in-memory store and cache, and the store itself so a test can count its rows.
-    slow_step_seconds widens the gap between the check and the save, like HOTEL_SLOW_STEP."""
+    slow_step_seconds widens the gap between the check and the save, like HOTEL_SLOW_STEP.
+
+    P12: replica_is_behind gives the app a replica that never receives a write - a replica whose
+    replay is paused, as Step 3 pauses the real one. Otherwise the replica is the primary's own
+    store: a replica that is never behind, which is what every test before P12 assumes.
+    """
     store = InMemoryReservationStore()
+    replica = InMemoryReservationStore() if replica_is_behind else store
     keys = InMemoryIdempotencyStore()  # P11: one store for the whole test, as one table serves a whole run
     stats = Stats()
     rooms = [R7, R8]
@@ -61,7 +68,13 @@ def new_app(slow_step_seconds: float = 0) -> tuple[FastAPI, InMemoryReservationS
         return work(BookingService(rooms, CountingReservationStore(store, stats), EmailNotificationSender(),
                                    slow_step_seconds=slow_step_seconds), keys)
 
-    app = create_app(rooms, unit_of_work, stats, AvailabilityCache(InMemoryKeyValueStore()))
+    def reads(wanted, work):
+        # A list in memory always answers, so the database asked for is the one that answered.
+        source = store if wanted == ReadFrom.PRIMARY else replica
+        return ReadAnswer(work(BookingService(rooms, CountingReservationStore(source, stats),
+                                              EmailNotificationSender())), wanted)
+
+    app = create_app(rooms, unit_of_work, reads, stats, AvailabilityCache(InMemoryKeyValueStore()))
     return app, store
 
 
@@ -69,6 +82,21 @@ def new_client() -> TestClient:
     """FastAPI's TestClient sends the requests without a network."""
     app, _ = new_app()
     return TestClient(app)
+
+
+def read(client: TestClient, path: str, after=None):
+    """A GET that sends back the cookie an earlier answer set, the way a browser would.
+
+    TestClient keeps cookies too, and would send Maya's on every later GET. The jar is emptied
+    first, so the only cookie this GET carries is the one taken from `after`.
+    """
+    client.cookies.clear()
+    cookie = after.headers.get("set-cookie") if after is not None else None
+    return client.get(path, headers={"Cookie": cookie.split(";")[0]} if cookie else {})
+
+
+def answered_by(response) -> str:
+    return response.headers[READ_FROM_HEADER]
 
 
 class ApiTests(unittest.TestCase):
@@ -148,8 +176,6 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(1, store.count_confirmed(R7, stay))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class QueueTests(unittest.TestCase):
@@ -295,3 +321,33 @@ class SafeRetryTests(unittest.TestCase):
         self.assertEqual('{"id":"R101","status":"Confirmed","notificationFailed":false}', maya.text)
         self.assertEqual('{"id":"R102","status":"Confirmed","notificationFailed":false}', omar.text)
         self.assertEqual(2, store.count())
+
+
+class ReadReplicaTests(unittest.TestCase):
+    """P12: the booking page, and where a read goes while the replica is behind."""
+
+    def test_a_booking_can_be_read_back(self) -> None:
+        client = TestClient(new_app()[0])
+        client.post("/reservations", json=MAYA)
+
+        page = read(client, "/reservations/R101")
+        self.assertEqual(200, page.status_code)
+        self.assertEqual('{"id":"R101","room":"R7","checkIn":"2026-11-12","checkOut":"2026-11-14","status":"Confirmed"}',
+                         page.text)
+
+        missing = read(client, "/reservations/R999")
+        self.assertEqual(404, missing.status_code)
+        self.assertEqual('{"title":"NotFound","status":404,"detail":"There is no reservation R999."}', missing.text)
+
+    def test_a_guest_sees_her_own_booking_while_the_replica_is_behind(self) -> None:
+        client = TestClient(new_app(replica_is_behind=True)[0])
+        booked = client.post("/reservations", json=MAYA)
+
+        page = read(client, "/reservations/R101", after=booked)
+
+        self.assertEqual(200, page.status_code, "in Step 3 this is 404: the replica does not have it yet")
+        self.assertEqual("primary", answered_by(page))
+
+
+if __name__ == "__main__":
+    unittest.main()
