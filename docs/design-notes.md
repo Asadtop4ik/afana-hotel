@@ -402,3 +402,11 @@ instance; today adds ADR-005 beside it.
 - A retry that arrives while the first attempt is still working: Omar R8 13-15 Nov with `k-omar-r8`, the second request sent 0.5 s
   after the first. First `201 {"id":"R102",...}` after 2.02 s; the retry `201 {"id":"R102",...}` after 1.52 s - it waited on the
   primary key for the first transaction to commit, then found the key taken. One row R102, one key.
+- Once the booking and the key share one transaction, a deadlock inside the reservation INSERT would throw the claimed key away
+  with the guest's answer (a 500 instead of a 201 or a 409). `PostgresReservationStore.save` now retries a deadlocked INSERT
+  (SQLSTATE `40P01`) once, from its savepoint. The deadlock does not show up in a storm (40 storms of 15-20 overlapping bookings:
+  every one `{201: 1, 409: N-1}`), so I made one on purpose against the real database (a scratch script, not in the repo): another
+  transaction inserts R7 10-12 Jun 2027 and keeps it open, the store inserts R7 11-13 Jun and waits for it, the other then inserts
+  R7 12-14 Jun and waits for the store. Before the change: `OperationalError: (psycopg.errors.DeadlockDetected) deadlock detected`
+  after 1.03 s. After it: `OverlapRejected: R7 already has a confirmed reservation for these nights.` after 1.04 s - the 409 the
+  guest should get.

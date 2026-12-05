@@ -4,7 +4,7 @@ import threading
 from datetime import date, datetime
 
 from sqlalchemy import exists, func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from hotel_booking.reservations.booking import OverlapRejected
@@ -17,6 +17,7 @@ from hotel_booking.rooms import Room
 NO_OVERLAP_CONSTRAINT = "reservations_no_overlap"
 EXCLUSION_VIOLATION = "23P01"  # SQLSTATE; a duplicate id would be 23505
 UNIQUE_VIOLATION = "23505"  # P11: a second claim of the same idempotency key
+DEADLOCK_DETECTED = "40P01"  # P11: two overlapping INSERTs each waiting for the other's constraint check
 
 
 class InMemoryReservationStore:
@@ -89,21 +90,36 @@ class PostgresReservationStore:
         return f"R{self._session.scalar(text("SELECT nextval('reservation_ids')"))}"
 
     def save(self, reservation: Reservation) -> None:
-        row = ReservationRow(id=reservation.id, guest_name=reservation.guest.name, guest_email=reservation.guest.email,
-                             room=reservation.room.number, check_in=reservation.stay.check_in,
-                             check_out=reservation.stay.check_out, status=reservation.status.value)
         try:
-            # A SAVEPOINT, so a refused INSERT rolls back only this statement. Without it the whole
-            # request's transaction would be poisoned and save_changes could not commit.
-            with self._session.begin_nested():
-                self._session.add(row)
-                self._session.flush()  # INSERT now: the constraint answers here, not at commit
+            try:
+                self._insert(reservation)
+            except DBAPIError as error:
+                # P11: since the key is claimed in the same transaction, a deadlock here would throw away
+                # a claimed key and the guest's answer with it. Two overlapping INSERTs can each find the
+                # other's row still in progress and wait for each other; PostgreSQL then cancels one of
+                # them (40P01). Rolling back to the savepoint released this INSERT's locks, so the other
+                # one finishes; once more, and this one now waits for it and gets a clear answer -
+                # inserted, or 23P01. Retried once only: a second deadlock is a real fault.
+                if getattr(error.orig, "sqlstate", None) != DEADLOCK_DETECTED:
+                    raise
+                self._insert(reservation)
         except IntegrityError as error:
             if (getattr(error.orig, "sqlstate", None) == EXCLUSION_VIOLATION
                     and NO_OVERLAP_CONSTRAINT in str(error.orig)):
                 raise OverlapRejected(
                     f"{reservation.room.number} already has a confirmed reservation for these nights.") from error
             raise  # a duplicate id, or anything else: a real fault, not a double booking
+
+    def _insert(self, reservation: Reservation) -> None:
+        # A SAVEPOINT, so a refused INSERT rolls back only this statement. Without it the whole
+        # request's transaction (and since P11 the idempotency key in it) would be poisoned.
+        # A new row each time: rolling back to the savepoint forgets the row it was given.
+        row = ReservationRow(id=reservation.id, guest_name=reservation.guest.name, guest_email=reservation.guest.email,
+                             room=reservation.room.number, check_in=reservation.stay.check_in,
+                             check_out=reservation.stay.check_out, status=reservation.status.value)
+        with self._session.begin_nested():
+            self._session.add(row)
+            self._session.flush()  # INSERT now: the constraint answers here, not at commit
 
     def find(self, reservation_id: str) -> Reservation | None:
         row = self._session.get(ReservationRow, reservation_id)
