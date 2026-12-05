@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from hotel_booking.notifications import Confirmation, NotificationSender
-from hotel_booking.notifications.internal import EmailNotificationSender  # step 7: undo after the check fails
 from hotel_booking.reservations.domain import DateRange, Guest, Reservation
 from hotel_booking.rooms import Room
 

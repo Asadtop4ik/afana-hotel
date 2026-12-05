@@ -97,3 +97,11 @@ Checked by import-linter (`lint-imports`, contracts in `pyproject.toml`, tool pi
 
 First run: `python -m unittest` → `Ran 8 tests ... OK`, then `lint-imports` → `Analyzed 12 files, 12 dependencies`,
 all three contracts `KEPT`, `Contracts: 3 kept, 0 broken.`
+
+## Broken on purpose
+Added `from hotel_booking.notifications.internal import EmailNotificationSender` to `hotel_booking/reservations/booking.py`.
+Prediction: rule 1 fails and names `booking` and `notifications.internal`. It did: the 8 tests stayed green (the app still works),
+but `lint-imports` exited with 1 — `Reservations uses only the public contracts of other modules BROKEN`,
+`hotel_booking.reservations is not allowed to import hotel_booking.notifications.internal:
+hotel_booking.reservations.booking -> hotel_booking.notifications.internal (l.8)`, `Contracts: 2 kept, 1 broken.`
+Removed the line: `Contracts: 3 kept, 0 broken.` again, tests 8 OK.
