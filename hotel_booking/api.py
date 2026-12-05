@@ -88,4 +88,19 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork) -> FastAPI:
             "next": page[-1].number if len(rest) > len(page) else None,
         })
 
+    @app.post("/reservations")
+    def reserve(body: Any = Body(None)) -> JSONResponse:
+        if not isinstance(body, dict) or not all(isinstance(body.get(field), str) and body[field] for field in FIELDS):
+            return problem(400, "InvalidRequest", BODY_DETAIL)
+        check_in, check_out = parse_date(body["checkIn"]), parse_date(body["checkOut"])
+        if check_in is None or check_out is None:
+            return problem(400, "InvalidDates", DATE_DETAIL)
+        room = next((room for room in rooms if room.number == body["room"]), None)
+        if room is None:
+            return problem(400, "UnknownRoom", f"There is no room {body['room']}.")
+
+        with unit_of_work() as service:
+            result = service.reserve(Guest(body["guestName"], body["guestEmail"]), room, DateRange(check_in, check_out))
+        return to_http(result)
+
     return app

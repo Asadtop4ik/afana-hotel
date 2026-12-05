@@ -142,3 +142,6 @@ Checked with curl after each endpoint (`curl -s -w "\n%{http_code}\n" ...`; curl
 - Search 12–14 Nov → `200 {"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}`;
   dates the wrong way round → `400 InvalidDates` ("checkOut must be after checkIn."); checkOut missing → `400 InvalidDates`
   ("checkIn and checkOut must be dates such as 2026-11-12."); `limit=0` → `400 InvalidRequest`.
+- Book Maya twice with docs/requests/maya-r7.json → `201 {"id":"R101","status":"Confirmed","notificationFailed":false}`, then
+  `409 {"title":"Unavailable",...}`. omar-r8.json (15–15 Nov) → `400 InvalidDates`; room R99 → `400 UnknownRoom` ("There is no room R99.");
+  no guestEmail, a body that is not JSON, or a body sent without `Content-Type: application/json` → `400 InvalidRequest`.
