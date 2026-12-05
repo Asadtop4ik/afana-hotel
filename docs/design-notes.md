@@ -389,3 +389,16 @@ instance; today adds ADR-005 beside it.
   as in P10; search, cancel 204, cancel again 404 unchanged.
 - Checks: 19 tests OK + 3 contracts; the Step 1 test now fails on the duplicate key (`KeyError: 'duplicate key value violates unique
   constraint "idempotency_keys_pkey": k-7f3a'`) rather than on a 409.
+
+## Step 4 · Answer the retry
+- The duplicate-key error (SQLSTATE `23505`, and only that) now means "this request has been seen before": roll back to the savepoint,
+  read `request_hash` and `reservation_id` under the key, and answer 201 with that reservation - book nothing.
+- Checks: `Ran 20 tests ... OK` (the Step 1 test is green), `Contracts: 3 kept, 0 broken.`
+- The lost reply again, against PostgreSQL (tables emptied, sequence restarted at 101, `HOTEL_SLOW_STEP=2`): attempt 1 with
+  `curl --max-time 1` → `curl exit 28`, no answer; the retry with `Idempotency-Key: k-7f3a` → `HTTP/1.1 201 Created
+  {"id":"R101","status":"Confirmed","notificationFailed":false}`, and a third attempt the same, byte for byte (`content-length: 61`).
+  psql: one reservation `R101 | Maya | R7 | 2026-11-12 | 2026-11-14 | Confirmed`, one key `k-7f3a | R101`. In Step 1 the same
+  sequence ended in 409.
+- A retry that arrives while the first attempt is still working: Omar R8 13-15 Nov with `k-omar-r8`, the second request sent 0.5 s
+  after the first. First `201 {"id":"R102",...}` after 2.02 s; the retry `201 {"id":"R102",...}` after 1.52 s - it waited on the
+  primary key for the first transaction to commit, then found the key taken. One row R102, one key.

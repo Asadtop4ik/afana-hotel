@@ -205,14 +205,18 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats, cache:
             if key is None:
                 return to_http(service.reserve(guest, room, stay))
 
-            # 1. Claim the key, in the booking's transaction. Step 3: a repeated key fails here with
-            #    the duplicate-key error; Step 4 answers it.
-            keys.claim(key, request_hash)
+            # 1. Claim the key. The database decides who was first.
+            claim = keys.claim(key, request_hash)
+            if not claim.claimed:
+                # 2. Seen before: answer with the booking the first attempt made, in the shape of a new
+                #    booking, and book nothing.
+                return JSONResponse({"id": claim.stored_reservation_id, "status": "Confirmed",
+                                     "notificationFailed": False}, 201)
 
-            # 2. A new key: do the booking exactly as P10 does.
+            # 3. A new key: do the booking exactly as P10 does.
             booking = service.reserve(guest, room, stay)
             if booking.outcome == "Accepted" and booking.reservation_id is not None:
-                keys.complete(key, booking.reservation_id)  # 3. the key now answers for this reservation
+                keys.complete(key, booking.reservation_id)  # 4. the key now answers for this reservation
             else:
                 keys.release(key)  # refused: let a later attempt try again
             return to_http(booking)

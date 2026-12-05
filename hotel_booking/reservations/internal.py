@@ -16,6 +16,7 @@ from hotel_booking.rooms import Room
 # and turns it into OverlapRejected; any other IntegrityError is a real fault and is re-raised.
 NO_OVERLAP_CONSTRAINT = "reservations_no_overlap"
 EXCLUSION_VIOLATION = "23P01"  # SQLSTATE; a duplicate id would be 23505
+UNIQUE_VIOLATION = "23505"  # P11: a second claim of the same idempotency key
 
 
 class InMemoryReservationStore:
@@ -149,9 +150,8 @@ class InMemoryIdempotencyStore:
     def claim(self, key: str, request_hash: str) -> KeyClaim:
         with self._lock:
             if key in self._keys:
-                # Step 3: a repeated key fails here, as the primary key makes it fail in PostgreSQL.
-                # Step 4 turns this collision into an answer.
-                raise KeyError(f'duplicate key value violates unique constraint "idempotency_keys_pkey": {key}')
+                stored_hash, stored_reservation_id = self._keys[key]
+                return KeyClaim(False, stored_hash, stored_reservation_id)
             self._keys[key] = (request_hash, None)
             return KeyClaim(True)
 
@@ -183,12 +183,20 @@ class PostgresIdempotencyStore:
         self._session = session
 
     def claim(self, key: str, request_hash: str) -> KeyClaim:
-        # A SAVEPOINT, as in PostgresReservationStore.save, so a refused INSERT does not poison the
-        # whole transaction. Step 3: a repeated key still raises the duplicate-key error (23505);
-        # Step 4 catches it and answers.
-        with self._session.begin_nested():
-            self._session.add(IdempotencyKeyRow(key=key, request_hash=request_hash))
-            self._session.flush()  # INSERT now: the primary key answers here
+        try:
+            # A SAVEPOINT, as in PostgresReservationStore.save: in PostgreSQL a failed statement
+            # poisons the whole transaction, so without it the SELECT below could not run.
+            with self._session.begin_nested():
+                self._session.add(IdempotencyKeyRow(key=key, request_hash=request_hash))
+                self._session.flush()  # INSERT now: the primary key answers here
+        except IntegrityError as error:
+            if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                raise  # anything else is a real fault, not a retry
+            # Seen before. Rolling back to the savepoint has already forgotten the refused row.
+            stored = self._session.execute(
+                select(IdempotencyKeyRow.request_hash, IdempotencyKeyRow.reservation_id)
+                .where(IdempotencyKeyRow.key == key)).one()
+            return KeyClaim(False, stored.request_hash, stored.reservation_id)
         return KeyClaim(True)
 
     def complete(self, key: str, reservation_id: str) -> None:
