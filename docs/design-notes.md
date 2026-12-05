@@ -207,3 +207,10 @@ Booking never reads the cache: POST /reservations and DELETE /reservations/{id} 
 - One number instead of deleting keys: every stay that overlaps a booking would have to go; the version makes all old copies unreachable at once and their TTL removes them.
 - Checks: 14 tests (8 behaviour + 6 API) + 3 contracts = 17 green. Without the POST invalidate line the fresh-search test fails at its second search.
 - The four requests again: the third answer is R8 only (docs/cache-experiment.md, "After invalidation").
+
+## After
+- Checks: `python -m unittest -v` → `Ran 14 tests ... OK` (8 behaviour + 6 API) and `lint-imports` → `Analyzed 14 files, 15 dependencies`, `Contracts: 3 kept, 0 broken.`: 17 green. `--demo` prints the same nine lines; `--race` still double-books (`Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`), as intended until P09.
+- The two measurements (1,000 searches for 12–14 Nov): no cache 2,000 database queries, average 4.4 ms, p95 4.9 ms; cache-aside with TTL 30 s 2 queries (999 hits, 1 miss), average 2.4 ms, p95 2.7 ms. Final re-run with everything in place: 2.3 ms / 2.6 ms, same counts.
+- The stale result and its fix: before invalidation a search right after Maya booked R7 still listed R7 (a hit on the old copy, until its 30 s TTL ended) while Omar's request still got 409 from PostgreSQL; after invalidation (INCR availability:version on 201/204) the same third search answers R8 only.
+
+Containers left running: `afana-hotel-db-1` (PostgreSQL 18, host port 15432, volume `afana-hotel_hotel-data`, holds R101 Maya R7 12–14 Nov and R102 Nora R8 31 Dec–2 Jan, both Confirmed) and `afana-hotel-cache-1` (Redis 8, host port 16379, no volume).

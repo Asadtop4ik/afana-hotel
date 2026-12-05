@@ -4,19 +4,22 @@ Hotel room booking app, built step by step over the course practices P03 → P12
 The repository root is the lesson's `hotel-booking/` folder. Language: Python 3.10+ (runtime deps in requirements.txt, installed into .venv).
 Since P06 the app is a modular monolith: four modules with borders checked by import-linter.
 Since P07 it is a web app (FastAPI on http://localhost:5080) that keeps its rooms and reservations in PostgreSQL.
+Since P08 the free-room search is cached in Redis (cache-aside, TTL 30 s, a version raised by every booking and cancel); booking always reads PostgreSQL.
 
 ## Run
 
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
 
-docker compose up -d                       # PostgreSQL 18 in Docker, published on localhost:15432
+docker compose up -d                       # PostgreSQL 18 on localhost:15432, Redis 8 on localhost:16379
 export HOTEL_DB_PORT=15432                 # 5432 is taken on this laptop; without it the app uses 5432
-.venv/bin/python main.py                   # the API on http://localhost:5080 (contract: GET /openapi.yaml)
+export HOTEL_REDIS_PORT=16379              # 6379 is taken on this laptop; without it the app uses 6379
+.venv/bin/python main.py                   # the API on http://localhost:5080 (contract: GET /openapi.yaml, counters: GET /stats)
+.venv/bin/python tools/measure.py          # in a 2nd terminal: 1,000 searches -> average, p95, GET /stats difference
 .venv/bin/python main.py --demo            # the P06 console demo (lists in memory)
 .venv/bin/python main.py --race            # two guests book R7 at the same moment -> double booking (fixed in P09)
 
-.venv/bin/python -m unittest -v            # 12 tests: test_booking_service.py (8) + test_api.py (4)
+.venv/bin/python -m unittest -v            # 14 tests: test_booking_service.py (8) + test_api.py (6)
 .venv/bin/lint-imports                     # 3 border contracts -> "Contracts: 3 kept, 0 broken."
 ```
 
@@ -29,33 +32,37 @@ Try it: `curl -s "http://localhost:5080/rooms/availability?checkIn=2026-11-12&ch
 ```
 docs/
   requirements.md            requirements R1–R6 with checks and proof lines
-  design-notes.md            answers from each lesson step (P03 race, P04 refactoring, P06 modules and proof, P07 API and PostgreSQL)
+  design-notes.md            answers from each lesson step (P03 race, P04 refactoring, P06 modules and proof, P07 API and PostgreSQL, P08 cache)
   quality-scenarios.md       stakeholders and quality scenarios S1–S6, each with a measure
   contexts.md                bounded contexts Rooms, Reservations, Payments, Notifications:
                              words, rules and rule owners, what crosses each border
   adr-001-modular-monolith.md  ADR-001: one app with four modules and architecture checks
   l04-notes.md               the three answers from L04 (peak load, why a server and a database, request path)
-  capacity.md                capacity estimate: 5 assumptions, 5 results, what P08 measures
-  openapi.yaml               the API contract: 3 operations, 5 error titles (problem details)
+  capacity.md                capacity estimate: 5 assumptions, 5 results, answered by P08's measurements
+  openapi.yaml               the API contract 1.1.0: 3 operations + GET /stats, 5 error titles (problem details)
+  cache-experiment.md        P08: measurements without/with the cache, the stale result, after invalidation, the hot key
+  adr-002-cache-availability.md  ADR-002: cache-aside in Redis for the search only, TTL 30 s + version
   api-check.md               seven requests against PostgreSQL + the restart check, with the real answers
   requests/                  the JSON bodies curl sends (maya-r7, omar-r7, omar-r8)
   diagrams.drawio            8 pages: Use cases, Classes, Sequence - book, Sequence - cancel,
                              Activity - book, Classes - after, Context map, Modules (open in app.diagrams.net)
 db/init.sql                  the rooms and reservations tables (+ R7, R8); runs on the first start of the container
-docker-compose.yml           PostgreSQL 18 (db hotel, user hotel/hotel), volume hotel-data
+docker-compose.yml           db: PostgreSQL 18 (db hotel, user hotel/hotel), volume hotel-data; cache: Redis 8 (no volume)
 hotel_booking/               each module: __init__.py (+ named files) = public contract, internal.py = internal code
   api.py                     the HTTP API (outside the modules): GET /rooms/availability, POST /reservations,
-                             DELETE /reservations/{id}, GET /openapi.yaml
+                             DELETE /reservations/{id}, GET /openapi.yaml, GET /stats; Stats, CountingReservationStore
+  api_cache.py               the search cache: KeyValueStore, RedisKeyValueStore, AvailabilityCache
   rooms/                     Room, RoomCatalog | InMemoryRoomCatalog, PostgresRoomCatalog
   reservations/              domain.py (DateRange, Guest, Reservation, ReservationStatus),
                              booking.py (ReservationStore, BookingResult, BookingService) | InMemoryReservationStore, PostgresReservationStore
   payments/                  PaymentStatus, PaymentService | SimulatedPaymentService (used from P17)
   notifications/             Confirmation, NotificationSender | EmailNotificationSender, SmsNotificationSender
-main.py                      the wiring: the only app file that names internal classes; API (PostgreSQL) / demo / race
+main.py                      the wiring: the only app file that names internal classes; API (PostgreSQL + Redis) / demo / race
+tools/measure.py             1,000 searches one after another: average, p95, total, GET /stats difference
 pyproject.toml               import-linter: the 3 border contracts
-requirements.txt             fastapi, uvicorn, sqlalchemy, psycopg[binary], httpx, import-linter (pinned)
+requirements.txt             fastapi, uvicorn, sqlalchemy, psycopg[binary], httpx, redis, import-linter (pinned)
 test_booking_service.py      the 8 behaviour tests from P04
-test_api.py                  the 4 API tests (FastAPI TestClient, list store)
+test_api.py                  the 6 API tests (FastAPI TestClient, list store, cache in a dictionary)
 ```
 
 ## Practices
@@ -65,3 +72,4 @@ test_api.py                  the 4 API tests (FastAPI TestClient, list store)
 - P05 — split the hotel into bounded contexts (design only, code unchanged, same 8 tests): done (tag `p05-done`)
 - P06 — four contexts become modules with checked borders (8 tests + 3 import-linter contracts, same demo, race still there): done (tag `p06-done`)
 - P07 — capacity estimate, OpenAPI contract, HTTP API with FastAPI and PostgreSQL stores (12 tests + 3 contracts, seven requests checked, booking survives a restart): done (tag `p07-done`)
+- P08 — measure the search, cache it in Redis (cache-aside, TTL 30 s, version invalidation), see the stale result (14 tests + 3 contracts; 2,000 → 2 database queries per 1,000 searches): done (tag `p08-done`)

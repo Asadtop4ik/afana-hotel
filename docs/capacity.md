@@ -39,4 +39,7 @@ at the peak, for answers that hardly change. That is what P08 measures and cache
 
 ## To measure later
 - p95 of 1,000 searches for 12–14 Nov, target ≤ 1 s (S1): P08.
+  Answered in P08: 4.9 ms without a cache, 2.7 ms with the Redis cache (docs/cache-experiment.md). S1 is met.
 - Database queries per search (GET /stats): P08.
+  Answered in P08: 2 per search without a cache (one per room, as estimated); 2 per 1,000 searches with the cache
+  (999 hits, 1 miss). With 40 rooms the 133 queries a second at the peak become about one miss per 30 s per stay.

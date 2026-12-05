@@ -1,6 +1,7 @@
-"""P07 - Hotel booking: the P06 app behind an HTTP API, with its reservations in PostgreSQL.
+"""P08 - Hotel booking: the P07 HTTP API with PostgreSQL, the free-room search cached in Redis.
 
 python main.py          -> the API on http://localhost:5080 (first: docker compose up -d)
+                           HOTEL_DB_PORT / HOTEL_REDIS_PORT if 5432 / 6379 are taken
 python main.py --demo   -> the P06 demo, with the data in lists
 python main.py --race   -> two guests book the same room at the same moment
 """
