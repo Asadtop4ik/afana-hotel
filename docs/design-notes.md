@@ -351,3 +351,9 @@ what happens without one); it shares no mutable state with anything except the q
 - GET /stats has the four notification counters next to the four cache counters. Ctrl+C → `Draining the notification queue: ...`, `accepted=11  completed=11  queued=0`, `Nobody was owed an email.`
 - P09 still holds with the queue: R103 cancelled (204), `race_http.py` with `HOTEL_SLOW_STEP=1` → Maya `201 R349`, Omar `409`, `CORRECT`. `tools/measure.py`: average 2.3 ms, p95 2.6 ms, 2 database queries per 1,000 searches.
 - December burst rows deleted at the end; the database holds R101, R103 (Cancelled) and R349 (Confirmed), R7 12-14 Nov.
+
+# P11 design notes
+
+Start of P11: `docker compose up -d` (db and cache already running), `python -m unittest` → `Ran 19 tests ... OK`,
+`lint-imports` → `Contracts: 3 kept, 0 broken.` = 22 green. ADR-004's Consequences end on the counters being per
+instance; today adds ADR-005 beside it.
