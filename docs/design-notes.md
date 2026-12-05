@@ -113,3 +113,5 @@ Run after the last move (four modules, wiring in `main.py`, the three border che
 - Race: `python3 main.py --race` → **still double-booked**, as intended: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! ...` (3 runs, 0.66–0.67 s, identical to Before). P09 fixes it.
 
 Before and After match: the refactoring changed where the code lives and what each module may import, not what the app does.
+
+# P07 design notes
