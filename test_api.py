@@ -1,5 +1,5 @@
 # test_api.py
-"""The four API tests: HTTP in, HTTP out, with the reservations in a list.
+"""The six API tests: HTTP in, HTTP out, with the reservations in a list and the cache in a dictionary.
 
 Run them with the other tests from the hotel-booking folder:  python -m unittest -v
 """
@@ -20,6 +20,9 @@ R8 = Room("R8", "Deluxe")
 SEARCH = "/rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14"
 MAYA = {"guestName": "Maya", "guestEmail": "maya@example.com", "room": "R7", "checkIn": "2026-11-12", "checkOut": "2026-11-14"}
 OMAR = {"guestName": "Omar", "guestEmail": "omar@example.com", "room": "R7", "checkIn": "2026-11-13", "checkOut": "2026-11-15"}
+BOTH_FREE = ('{"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},'
+             '{"number":"R8","type":"Deluxe"}],"next":null}')
+ONLY_R8 = '{"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R8","type":"Deluxe"}],"next":null}'
 
 
 class InMemoryKeyValueStore:
@@ -79,6 +82,21 @@ class ApiTests(unittest.TestCase):
         second = client.delete("/reservations/R101")
         self.assertEqual(404, second.status_code)
         self.assertEqual("NotFound", second.json()["title"])
+
+    def test_the_second_search_is_answered_by_the_cache(self):
+        client = new_client()
+        first = client.get(SEARCH)
+        second = client.get(SEARCH)
+        self.assertEqual(first.text, second.text)
+        self.assertEqual('{"searches":2,"databaseQueries":2,"cacheHits":1,"cacheMisses":1}', client.get("/stats").text)
+
+    def test_a_booking_and_a_cancel_make_the_next_search_fresh(self):
+        client = new_client()
+        self.assertEqual(BOTH_FREE, client.get(SEARCH).text)
+        self.assertEqual(201, client.post("/reservations", json=MAYA).status_code)
+        self.assertEqual(ONLY_R8, client.get(SEARCH).text)
+        self.assertEqual(204, client.delete("/reservations/R101").status_code)
+        self.assertEqual(BOTH_FREE, client.get(SEARCH).text)
 
 
 if __name__ == "__main__":
