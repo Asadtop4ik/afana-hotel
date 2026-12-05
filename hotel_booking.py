@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
+from typing import Protocol
 
 
 # The stay: check-in day included, check-out day excluded (half-open).
@@ -84,8 +85,15 @@ class ReservationStore:
         return sum(1 for row in self._rows if row.blocks(room, stay))
 
 
-# Simulated: sends nothing and needs no network. P04 moves this dependency behind an interface.
-class EmailSender:
+class NotificationSender(Protocol):
+    """What BookingService needs: "tell the guest". How the message travels is not its business."""
+
+    def send_confirmation(self, reservation: Reservation) -> None: ...
+
+
+class EmailNotificationSender:
+    """Simulated: counts the emails it would send and needs no network."""
+
     def __init__(self) -> None:
         self.sent = 0
 
@@ -103,7 +111,7 @@ class BookingResult:
 
 
 class BookingService:
-    def __init__(self, rooms: list[Room], store: ReservationStore, email: EmailSender, slow_step_seconds: float = 0) -> None:
+    def __init__(self, rooms: list[Room], store: ReservationStore, email: EmailNotificationSender, slow_step_seconds: float = 0) -> None:
         self.rooms = rooms
         self.store = store
         self.email = email
@@ -147,7 +155,7 @@ def names(rooms: list[Room]) -> str:
 
 def run_demo() -> None:
     store = ReservationStore()
-    email = EmailSender()
+    email = EmailNotificationSender()
     service = BookingService([R7, R8], store, email)
 
     print(f"Free rooms 12-14 Nov: {names(service.find_free_rooms(nov(12, 14)))}")
@@ -164,7 +172,7 @@ def run_demo() -> None:
 def run_race() -> None:
     store = ReservationStore()
     # Each request now spends half a second between checking and saving.
-    service = BookingService([R7, R8], store, EmailSender(), slow_step_seconds=0.5)
+    service = BookingService([R7, R8], store, EmailNotificationSender(), slow_step_seconds=0.5)
     stay = nov(12, 14)
     results: dict[str, BookingResult] = {}
 
