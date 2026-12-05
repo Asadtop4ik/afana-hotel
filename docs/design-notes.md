@@ -11,3 +11,6 @@ Low-level design decides which classes the app has (DateRange, Guest, Room, Rese
 - **Omar, R7, 13–15 November** (Maya has 12–14): First diamond: is check-out after check-in? Yes. Second diamond: does a Confirmed booking share a night? Yes, the 13th. The request ends at “Unavailable · save nothing”.
 - **Nora, R7, 14–16 November** (Maya has 12–14): First diamond: is check-out after check-in? Yes. Second diamond: does a Confirmed booking share a night? No — Maya's last night is the 13th and Nora's first night is the 14th. The request goes on to “Save the reservation”, “Send the confirmation email” and ends at “Answer Accepted with the id” (the successful end).
 - **Omar, R8, 15–15 November**: First diamond: is check-out after check-in? No — the 15th is not after the 15th, the stay has zero nights. The request ends at “InvalidDates · save nothing”; the second diamond is never reached.
+
+## Prediction
+Written before the first run: Nora's line will be `Nora books R7 14-16 Nov: Accepted R102`. She shares no night with Maya (Maya checks out on the 14th, Nora checks in on the 14th), and the id is R102 because ids are `R{101 + number of saved reservations}` and Omar's refused request saved nothing, so only R101 exists when Nora books.
