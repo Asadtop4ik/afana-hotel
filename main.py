@@ -17,7 +17,10 @@ import uvicorn
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from redis import Redis
+
 from hotel_booking.api import CountingReservationStore, Stats, create_app
+from hotel_booking.api_cache import AvailabilityCache, RedisKeyValueStore
 from hotel_booking.notifications.internal import EmailNotificationSender
 from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest
 from hotel_booking.reservations.internal import InMemoryReservationStore, PostgresReservationStore
@@ -83,11 +86,15 @@ def run_race() -> None:
 
 
 def run_api() -> None:
-    # The wiring for the web app: PostgreSQL from docker-compose.yml (HOTEL_DB_PORT only if 5432 is taken).
+    # The wiring for the web app: PostgreSQL and Redis from docker-compose.yml
+    # (HOTEL_DB_PORT and HOTEL_REDIS_PORT only if 5432 or 6379 is taken).
     engine = create_engine(f"postgresql+psycopg://hotel:hotel@localhost:{os.getenv('HOTEL_DB_PORT', '5432')}/hotel")
     rooms = PostgresRoomCatalog(engine).all()
     email = EmailNotificationSender()
     stats = Stats()
+    redis = Redis(host="localhost", port=int(os.getenv("HOTEL_REDIS_PORT", "6379")), decode_responses=True)
+    redis.ping()  # stop here if Redis is not running
+    cache = AvailabilityCache(RedisKeyValueStore(redis))
 
     @contextmanager
     def unit_of_work():
@@ -97,7 +104,7 @@ def run_api() -> None:
             yield BookingService(rooms, CountingReservationStore(store, stats), email)
             store.save_changes()
 
-    uvicorn.run(create_app(rooms, unit_of_work, stats), host="localhost", port=5080)
+    uvicorn.run(create_app(rooms, unit_of_work, stats, cache), host="localhost", port=5080)
 
 
 if __name__ == "__main__":

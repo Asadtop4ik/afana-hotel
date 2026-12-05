@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from fastapi.testclient import TestClient
 
 from hotel_booking.api import CountingReservationStore, Stats, create_app
+from hotel_booking.api_cache import AvailabilityCache
 from hotel_booking.notifications.internal import EmailNotificationSender
 from hotel_booking.reservations import BookingService
 from hotel_booking.reservations.internal import InMemoryReservationStore
@@ -21,8 +22,24 @@ MAYA = {"guestName": "Maya", "guestEmail": "maya@example.com", "room": "R7", "ch
 OMAR = {"guestName": "Omar", "guestEmail": "omar@example.com", "room": "R7", "checkIn": "2026-11-13", "checkOut": "2026-11-15"}
 
 
+class InMemoryKeyValueStore:
+    """Redis's three commands on a dictionary. The tests run in a second, so the 30 s TTL never ends."""
+
+    def __init__(self) -> None:
+        self._values: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self._values.get(key)
+
+    def set(self, key: str, value: str, ttl_seconds: int) -> None:
+        self._values[key] = value
+
+    def increment(self, key: str) -> None:
+        self._values[key] = str(int(self._values.get(key, "0")) + 1)
+
+
 def new_client() -> TestClient:
-    """The web app with the in-memory store; FastAPI's TestClient sends the requests without a network."""
+    """The web app with the in-memory store and cache; FastAPI's TestClient sends the requests without a network."""
     stats = Stats()
     service = BookingService([R7, R8], CountingReservationStore(InMemoryReservationStore(), stats), EmailNotificationSender())
 
@@ -30,7 +47,7 @@ def new_client() -> TestClient:
     def unit_of_work():
         yield service  # a list in memory has nothing to save at the end of a request
 
-    return TestClient(create_app([R7, R8], unit_of_work, stats))
+    return TestClient(create_app([R7, R8], unit_of_work, stats, AvailabilityCache(InMemoryKeyValueStore())))
 
 
 class ApiTests(unittest.TestCase):

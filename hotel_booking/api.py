@@ -18,6 +18,7 @@ from fastapi import Body, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
+from hotel_booking.api_cache import AvailabilityCache
 from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest, Reservation, ReservationStore
 from hotel_booking.rooms import Room
 
@@ -101,7 +102,7 @@ def to_http(result: BookingResult) -> JSONResponse:
     return problem(400, "InvalidDates", "checkOut must be after checkIn.")
 
 
-def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats) -> FastAPI:
+def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats, cache: AvailabilityCache) -> FastAPI:
     # docs/openapi.yaml is the contract, so FastAPI must not publish one of its own.
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
@@ -129,8 +130,18 @@ def create_app(rooms: list[Room], unit_of_work: UnitOfWork, stats: Stats) -> Fas
             return problem(400, "InvalidRequest", "limit must be a whole number from 1 to 100.")
 
         stats.add("searches")
-        with unit_of_work() as service:
-            free = service.find_free_rooms(stay)
+        # Cache-aside (L04): Redis first; only on a miss ask PostgreSQL, then keep a copy.
+        key = cache.key(checkIn, checkOut)
+        cached = cache.get(key)
+        if cached is not None:
+            stats.add("cacheHits")
+            numbers = cached.split(",")
+            free = [room for room in rooms if room.number in numbers]
+        else:
+            stats.add("cacheMisses")
+            with unit_of_work() as service:
+                free = service.find_free_rooms(stay)
+            cache.set(key, ",".join(sorted(room.number for room in free)))
         # Cursor pagination (L04): the rooms after the last one the client has seen, in text order.
         rest = sorted((room for room in free if room.number > after), key=lambda room: room.number)
         page = rest[:int(limit)]

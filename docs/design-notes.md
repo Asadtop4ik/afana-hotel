@@ -189,3 +189,9 @@ Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contr
 - docker-compose.yml gets the service `cache` (`redis:8`, no volume: it holds only copies of search answers).
 - Port 6379 is taken on this laptop by a local redis-server, so Redis is published on **16379** (`"16379:6379"`), like PostgreSQL on 15432 in P07; the app reads `HOTEL_REDIS_PORT=16379`.
 - `docker compose ps`: `afana-hotel-db-1` and `afana-hotel-cache-1` both Up; `docker compose exec cache redis-cli ping` → `PONG` (Redis server v=8.12.1).
+
+## Cache-aside for the search (Step 3)
+- `hotel_booking/api_cache.py`: `KeyValueStore` (GET, SET … EX, INCR), `RedisKeyValueStore` (redis-py 8.1.0, `decode_responses=True`), `AvailabilityCache` with the key `availability:v{version}:{checkIn}:{checkOut}`, the value "R7,R8" (free room numbers in text order) and a TTL of 30 s.
+- The search builds the key, reads Redis first; on a hit it builds the rooms from the room list it already has (no unit of work, no database connection); on a miss it runs `find_free_rooms` and keeps a copy. Paging (limit/after) runs on the copy.
+- The wiring connects to Redis (`HOTEL_REDIS_PORT`, 16379 here) and `redis.ping()`s at start; test_api.py gives the cache a dictionary, so the tests need no Redis. Checks: `Ran 12 tests ... OK`, `Contracts: 3 kept`.
+- Two curl searches for 12–14 Nov → the same body twice, `GET /stats` → `{"searches":2,"databaseQueries":2,"cacheHits":1,"cacheMisses":1}`; `redis-cli KEYS "availability:*"` → one key `availability:v0:2026-11-12:2026-11-14` (value `R8`, TTL 30).
