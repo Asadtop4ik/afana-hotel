@@ -6,6 +6,8 @@ Since P06 the app is a modular monolith: four modules with borders checked by im
 Since P07 it is a web app (FastAPI on http://localhost:5080) that keeps its rooms and reservations in PostgreSQL.
 Since P08 the free-room search is cached in Redis (cache-aside, TTL 30 s, a version raised by every booking and cancel); booking always reads PostgreSQL.
 Since P09 the booking rule holds under concurrency, with any number of instances: PostgreSQL enforces it with the exclusion constraint `reservations_no_overlap` (ADR-003), and ids come from the sequence `reservation_ids`.
+Since P10 the confirmation email is sent from a bounded in-memory queue by a background worker (ADR-004): a booking answers in
+milliseconds even with a slow mail server; when the queue (10) is full a confirmation is refused and counted, never waited for.
 
 ## Run
 
@@ -20,10 +22,14 @@ HOTEL_SLOW_STEP=1 .venv/bin/python main.py # P09: 1 s between the check and the 
 HOTEL_SLOW_STEP=1 HOTEL_PORT=5081 .venv/bin/python main.py   # a second instance on the same database
 .venv/bin/python tools/race_http.py [http://localhost:5081]  # Maya and Omar book R7 12-14 Nov at once -> one 201, one 409
 .venv/bin/python tools/measure.py          # in a 2nd terminal: 1,000 searches -> average, p95, GET /stats difference
+HOTEL_EMAIL_SECONDS=1 .venv/bin/python main.py   # P10: a mail server that takes 1 s (queue: HOTEL_QUEUE_CAPACITY=10, HOTEL_WORKERS=1)
+.venv/bin/python tools/burst.py            # 30 legal bookings (R7/R8, 1-15 Dec) as fast as it can, then GET /stats
+                                           # (run it again only after: psql ... -c "DELETE FROM reservations WHERE check_in >= '2026-12-01'")
+                                           # Ctrl+C in the app's terminal drains the queue and prints what it owed
 .venv/bin/python main.py --demo            # the P06 console demo (lists in memory)
 .venv/bin/python main.py --race            # two guests book R7 at the same moment (list store) -> "Only one guest has R7."
 
-.venv/bin/python -m unittest -v            # 16 tests: test_booking_service.py (8) + test_api.py (8, two of them concurrency)
+.venv/bin/python -m unittest -v            # 19 tests: test_booking_service.py (8) + test_api.py (8 API, 2 of them concurrency; 3 queue tests)
 .venv/bin/lint-imports                     # 3 border contracts -> "Contracts: 3 kept, 0 broken."
 ```
 
@@ -36,18 +42,20 @@ Try it: `curl -s "http://localhost:5080/rooms/availability?checkIn=2026-11-12&ch
 ```
 docs/
   requirements.md            requirements R1–R6 with checks and proof lines
-  design-notes.md            answers from each lesson step (P03 race, P04 refactoring, P06 modules and proof, P07 API and PostgreSQL, P08 cache)
+  design-notes.md            answers from each lesson step (P03 race, P04 refactoring, P06 modules and proof, P07 API and PostgreSQL, P08 cache, P09 race, P10 queue)
   quality-scenarios.md       stakeholders and quality scenarios S1–S6, each with a measure
   contexts.md                bounded contexts Rooms, Reservations, Payments, Notifications:
                              words, rules and rule owners, what crosses each border
   adr-001-modular-monolith.md  ADR-001: one app with four modules and architecture checks
   l04-notes.md               the three answers from L04 (peak load, why a server and a database, request path)
   capacity.md                capacity estimate: 5 assumptions, 5 results, answered by P08's measurements
-  openapi.yaml               the API contract 1.1.0: 3 operations + GET /stats, 5 error titles (problem details)
+  openapi.yaml               the API contract 1.2.0: 3 operations + GET /stats (4 cache + 4 notification counters), 5 error titles
   cache-experiment.md        P08: measurements without/with the cache, the stale result, after invalidation, the hot key
   adr-002-cache-availability.md  ADR-002: cache-aside in Redis for the search only, TTL 30 s + version
   interleaving.md            P09: the race trace (write skew) and the four repairs with what each cost
   adr-003-booking-concurrency.md  ADR-003: the booking rule as a PostgreSQL exclusion constraint, pre-check kept
+  queue-trace.md             P10: the email inside the request (1.04 s), with a queue, unbounded, bounded, shutdown, what it still loses
+  adr-004-notification-concurrency.md  ADR-004: confirmations from a bounded queue (10, 1 worker), five other shapes rejected
   api-check.md               seven requests against PostgreSQL + the restart check, with the real answers
   requests/                  the JSON bodies curl sends (maya-r7, omar-r7, omar-r8)
   diagrams.drawio            8 pages: Use cases, Classes, Sequence - book, Sequence - cancel,
@@ -63,14 +71,18 @@ hotel_booking/               each module: __init__.py (+ named files) = public c
   reservations/              domain.py (DateRange, Guest, Reservation, ReservationStatus),
                              booking.py (ReservationStore, BookingResult, BookingService) | InMemoryReservationStore, PostgresReservationStore
   payments/                  PaymentStatus, PaymentService | SimulatedPaymentService (used from P17)
-  notifications/             Confirmation, NotificationSender | EmailNotificationSender, SmsNotificationSender
+  notifications/             Confirmation, NotificationSender, NotificationCounts | EmailNotificationSender (send_seconds),
+                             SmsNotificationSender, QueuedNotificationSender (bounded queue, worker threads, counts, close(drain))
+tools/burst.py               P10: 30 bookings one after another, then GET /stats
 tools/race_http.py           P09: two POST /reservations for the same room and nights at the same moment
-main.py                      the wiring: the only app file that names internal classes; API (PostgreSQL + Redis) / demo / race
+main.py                      the wiring: the only app file that names internal classes; API (PostgreSQL + Redis + the notification
+                             queue, drained on Ctrl+C) / demo / race
 tools/measure.py             1,000 searches one after another: average, p95, total, GET /stats difference
 pyproject.toml               import-linter: the 3 border contracts
 requirements.txt             fastapi, uvicorn, sqlalchemy, psycopg[binary], httpx, redis, import-linter (pinned)
 test_booking_service.py      the 8 behaviour tests from P04
 test_api.py                  the 8 API tests (FastAPI TestClient, list store, cache in a dictionary; 2 concurrency tests from P09)
+                             + QueueTests: the 3 P10 tests of the bounded queue
 ```
 
 ## Practices
@@ -82,3 +94,4 @@ test_api.py                  the 8 API tests (FastAPI TestClient, list store, ca
 - P07 — capacity estimate, OpenAPI contract, HTTP API with FastAPI and PostgreSQL stores (12 tests + 3 contracts, seven requests checked, booking survives a restart): done (tag `p07-done`)
 - P08 — measure the search, cache it in Redis (cache-aside, TTL 30 s, version invalidation), see the stale result (14 tests + 3 contracts; 2,000 → 2 database queries per 1,000 searches): done (tag `p08-done`)
 - P09 — reproduce the double booking through the API, compare four repairs (in-process lock, FOR UPDATE on a guard row, optimistic version, exclusion constraint) and keep the constraint (16 tests + 3 contracts; race: one 201, one 409 with one or two instances): done (tag `p09-done`)
+- P10 — take the confirmation email out of the request: measure it (1.04 s per booking), a bounded queue with one worker and four counters on GET /stats, backpressure (30 bookings 201, 19 emails refused and counted), drain on shutdown, ADR-004 (19 tests + 3 contracts): done (tag `p10-done`)

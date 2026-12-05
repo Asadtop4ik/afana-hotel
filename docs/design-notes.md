@@ -344,3 +344,10 @@ what happens without one); it shares no mutable state with anything except the q
 
 ## Step 8 · ADR-004
 - docs/adr-004-notification-concurrency.md: Context (1.04 s per booking, the unbounded queue's 29 → 30,000), Decision (bound 10, 1 worker, refuse and count, four counters, drain), the six lines above moved into Decision and Alternatives considered (plus "no queue" and "unbounded queue"), Consequences with the two uncomfortable ones written down (19 of 30 guests got no email in the burst; `kill -9` lost 9 promised emails with no trace), When to revisit (outbox in P17, rejected above zero, a second background job).
+
+## Check
+- `python -m unittest` → `Ran 19 tests ... OK`, `lint-imports` → `Contracts: 3 kept, 0 broken.` = 22 green. `--demo` unchanged (`Confirmation emails sent: 2`), `--race` → `Only one guest has R7.`
+- `HOTEL_EMAIL_SECONDS=1`: a booking answers 201 in 12-40 ms (1.04 s before). Burst: `Accepted: 30`, slowest 31 ms, `notificationsAccepted 11, Rejected 19, Completed 0, Queued 10` (11 + 19 = 30, queued not above 10); 12 s later `Completed 11, Queued 0`.
+- GET /stats has the four notification counters next to the four cache counters. Ctrl+C → `Draining the notification queue: ...`, `accepted=11  completed=11  queued=0`, `Nobody was owed an email.`
+- P09 still holds with the queue: R103 cancelled (204), `race_http.py` with `HOTEL_SLOW_STEP=1` → Maya `201 R349`, Omar `409`, `CORRECT`. `tools/measure.py`: average 2.3 ms, p95 2.6 ms, 2 database queries per 1,000 searches.
+- December burst rows deleted at the end; the database holds R101, R103 (Cancelled) and R349 (Confirmed), R7 12-14 Nov.
