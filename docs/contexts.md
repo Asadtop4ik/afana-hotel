@@ -41,6 +41,9 @@ Rules this context owns:
 - A room that is out of service is not offered to guests.
 - The nightly price depends on the room type (Deluxe costs more than Standard).
 
+Needs from other contexts: nothing.
+Tells other contexts: nothing (it answers Reservations' question "which rooms exist?").
+
 ## Reservations
 
 Job: decides whether a guest gets a room for some nights, and keeps every reservation.
@@ -63,6 +66,9 @@ Rules this context owns:
 - Check-out must be after check-in.
 - Cancelling a reservation frees its nights for new bookings.
 
+Needs from other contexts: the list of rooms (Rooms); from P17, Paid or Declined for a deposit (Payments).
+Tells other contexts: ReservationConfirmed (Notifications).
+
 ## Payments
 
 Job: takes deposits and records whether they were paid.
@@ -77,6 +83,9 @@ Rules this context owns:
 - The deposit is 30% of the stay's price.
 - Only a Paid deposit can be refunded.
 
+Needs from other contexts: nothing; Reservations' question brings the reservation id and the amount.
+Tells other contexts: nothing (it answers Reservations' question with Paid or Declined).
+
 ## Notifications
 
 Job: tells guests what happened, by email or SMS.
@@ -89,6 +98,9 @@ Job: tells guests what happened, by email or SMS.
 
 Rules this context owns:
 - A failed message is recorded as Failed and never changes the reservation (R6).
+
+Needs from other contexts: nothing (it only listens to ReservationConfirmed).
+Tells other contexts: nothing.
 
 ## Same word, different meaning
 
