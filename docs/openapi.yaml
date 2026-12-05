@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Hotel booking API
-  version: 1.1.0
-  description: Search free rooms, book a room and cancel a reservation. Since 1.1.0 (P08) GET /stats shows what the searches cost.
+  version: 1.2.0
+  description: Search free rooms, book a room and cancel a reservation. Since 1.1.0 (P08) GET /stats shows what the searches cost; since 1.2.0 (P10) also what the confirmation-email queue did.
 servers:
   - url: http://localhost:5080
 paths:
@@ -87,11 +87,11 @@ paths:
   /stats:
     get:
       operationId: getStats
-      summary: What the searches cost since the app started
-      description: Four counters for measuring the search. They start at 0 when the app starts and count this running app only (each instance has its own). databaseQueries counts every question the reservation store sends to PostgreSQL.
+      summary: What the searches and the confirmation queue did since the app started
+      description: Four counters for measuring the search, and (1.2.0) four for the confirmation-email queue when the app is wired with one. They start at 0 when the app starts and count this running app only (each instance has its own). databaseQueries counts every question the reservation store sends to PostgreSQL.
       responses:
         "200":
-          description: The four counters.
+          description: The counters (four for the search; four more for the notification queue when the app has one).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Stats" }
@@ -151,6 +151,18 @@ components:
         databaseQueries: { type: integer, minimum: 0, description: Questions the reservation store sent to PostgreSQL. }
         cacheHits: { type: integer, minimum: 0, description: Searches answered from a copy in Redis. }
         cacheMisses: { type: integer, minimum: 0, description: Searches that found no copy and asked PostgreSQL. }
+        notificationsAccepted:
+          type: integer
+          description: Confirmation emails the queue took.
+        notificationsRejected:
+          type: integer
+          description: Confirmation emails refused because the queue was full. The booking still succeeded.
+        notificationsCompleted:
+          type: integer
+          description: Confirmation emails the worker has finished sending.
+        notificationsQueued:
+          type: integer
+          description: Confirmation emails waiting right now.
   responses:
     Problem:
       description: What went wrong, as problem details (RFC 9457).

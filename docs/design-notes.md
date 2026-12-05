@@ -308,3 +308,14 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 - `docker compose up -d`: afana-hotel-db-1 (PostgreSQL 18, localhost:15432) and afana-hotel-cache-1 (Redis 8, localhost:16379) already running.
 - P09 checks: `python -m unittest` → `Ran 16 tests ... OK`, `lint-imports` → `Contracts: 3 kept, 0 broken.` = 19 green.
 - Re-read ADR-003's Consequences: the booking rule is now in the database. Nothing in P10 changes it; P10 is about what the request does after the reservation is saved.
+
+## Step 1-3 · Measure, queue, burst (evidence in docs/queue-trace.md)
+- `EmailNotificationSender(send_seconds)` from `HOTEL_EMAIL_SECONDS` (default 0, so tests and the demo are unchanged). With 1 s: one booking 0.039 s → 1.040 s, a burst of 30 took 30.4 s.
+- `QueuedNotificationSender` (same `NotificationSender` promise, so `BookingService` did not change) with one worker thread: the booking answers in 12-40 ms.
+- Unbounded (`HOTEL_QUEUE_CAPACITY=10000`): accepted 30, rejected 0, queued 29. 30,000 in-process: 8.4 MiB held and 8.3 h of sending, nothing refuses.
+- I added the four counters to GET /stats already in Step 3 (the lesson lists it in Step 4), because without them the burst could not show where the emails went.
+
+## Step 4 · The bound
+- The wiring's default is now `HOTEL_QUEUE_CAPACITY=10` (it was 10000 while I watched the unbounded queue), `HOTEL_WORKERS=1`. `send_confirmation` uses `put_nowait` and counts `queue.Full` as rejected: it never waits and never raises.
+- docs/openapi.yaml 1.2.0: the Stats schema has notificationsAccepted, notificationsRejected, notificationsCompleted, notificationsQueued.
+- Fresh start: `GET /stats` → `{"searches":0,"databaseQueries":0,"cacheHits":0,"cacheMisses":0,"notificationsAccepted":0,"notificationsRejected":0,"notificationsCompleted":0,"notificationsQueued":0}`. Checks: 16 tests OK + 3 contracts kept = 19 green.

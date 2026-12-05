@@ -97,9 +97,11 @@ def run_api() -> None:
     # P10: the mail server is slow, and the booking no longer waits for it. HOTEL_EMAIL_SECONDS
     # makes the sender as slow as a real one; the queue is what keeps that out of the request.
     email = EmailNotificationSender(send_seconds=float(os.getenv("HOTEL_EMAIL_SECONDS", "0")))
+    # P10 Step 4: the queue is bounded. At most HOTEL_QUEUE_CAPACITY (10) confirmations wait; when it is
+    # full a confirmation is refused and counted, never waited for (docs/adr-004-notification-concurrency.md).
     notifications = QueuedNotificationSender(
         email,
-        capacity=int(os.getenv("HOTEL_QUEUE_CAPACITY", "10000")),
+        capacity=int(os.getenv("HOTEL_QUEUE_CAPACITY", "10")),
         workers=int(os.getenv("HOTEL_WORKERS", "1")),
     )
     stats = Stats()
