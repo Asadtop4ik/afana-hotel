@@ -25,3 +25,15 @@ class DateRange:
     # Two stays overlap when they share at least one night.
     def overlaps(self, other: DateRange) -> bool:
         return self.check_in < other.check_out and other.check_in < self.check_out
+
+
+@dataclass(frozen=True)
+class Guest:
+    name: str
+    email: str
+
+
+@dataclass(frozen=True)
+class Room:
+    number: str
+    type: str
