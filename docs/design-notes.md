@@ -148,3 +148,14 @@ Checked with curl after each endpoint (`curl -s -w "\n%{http_code}\n" ...`; curl
 - Cancel R101 twice → `204` (no body), then `404 {"title":"NotFound","status":404,"detail":"There is no confirmed reservation R101."}`.
 - Search with `&limit=1` → one room and `"next":"R7"`; `&limit=1&after=R7` → `R8` and `"next":null`.
 - `lint-imports` → `Contracts: 3 kept, 0 broken.`: api.py lives outside the four modules and imports only their public contracts.
+
+## API tests
+test_api.py builds the web app with the list store and sends requests through FastAPI's TestClient (no server, no database):
+- Search: `GET /rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14` → 200 and exactly `{"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}`.
+- Book, then book again: POST Maya R7 12–14 Nov → 201 `{"id":"R101","status":"Confirmed","notificationFailed":false}`; POST Omar R7 13–15 Nov → 409, title `Unavailable`.
+- Wrong dates: POST Omar R8 15–15 Nov → 400, `application/problem+json`, `{"title":"InvalidDates","status":400,"detail":"checkOut must be after checkIn."}`.
+- Cancel twice: POST Maya, then `DELETE /reservations/R101` → 204, again → 404, title `NotFound`.
+
+Result: `python -m unittest -v` → `Ran 12 tests ... OK` (8 behaviour + 4 API), `lint-imports` → `Contracts: 3 kept, 0 broken.`: 15 green.
+Broken on purpose: expected 201 instead of 409 for Omar → `FAIL: test_booking_answers_201_then_409_for_a_shared_night ... AssertionError: 201 != 409`; changed back, green again.
+(The pinned Starlette prints a `StarletteDeprecationWarning` about httpx in the TestClient; it is only a warning, the tests pass.)
