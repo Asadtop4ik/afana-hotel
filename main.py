@@ -1,4 +1,4 @@
-"""P09 - Hotel booking: the P08 app with the booking rule protected by PostgreSQL.
+"""P10 - Hotel booking: the P09 app with the confirmation email sent from a bounded queue.
 
   python main.py             the HTTP API on http://localhost:5080 (HOTEL_PORT changes the port)
                              first: docker compose up -d; HOTEL_DB_PORT / HOTEL_REDIS_PORT if 5432 / 6379 are taken
@@ -7,6 +7,10 @@
 
 HOTEL_SLOW_STEP makes every booking wait that many seconds between checking and saving, which is
 what makes the race in tools/race_http.py happen on every run instead of now and then.
+
+P10: HOTEL_EMAIL_SECONDS makes the confirmation sender as slow as a real mail server;
+HOTEL_QUEUE_CAPACITY (10) and HOTEL_WORKERS (1) size the queue that sends it away from the request.
+Ctrl+C drains the queue before the app stops.
 """
 from __future__ import annotations
 
@@ -119,9 +123,22 @@ def run_api() -> None:
             yield BookingService(rooms, CountingReservationStore(store, stats), notifications, slow_step_seconds=slow_step)
             store.save_changes()
 
-    # Step 4 starts a second instance with HOTEL_PORT=5081, against the same database.
-    uvicorn.run(create_app(rooms, unit_of_work, stats, cache, notifications.counts),
-                host="localhost", port=int(os.getenv("HOTEL_PORT", "5080")))
+    # P09 Step 4 starts a second instance with HOTEL_PORT=5081, against the same database.
+    try:
+        uvicorn.run(create_app(rooms, unit_of_work, stats, cache, notifications.counts),
+                    host="localhost", port=int(os.getenv("HOTEL_PORT", "5080")))
+    finally:
+        # P10 Step 6: drain the queue before the worker stops, so a polite shutdown (Ctrl+C, SIGTERM)
+        # owes nobody an email. Nothing here helps with kill -9: see docs/queue-trace.md.
+        counts = notifications.counts()
+        print(f"Stopping the app with {counts.accepted} confirmations accepted and {email.sent} sent so far...")
+        print(f"Draining the notification queue: {counts.accepted - counts.completed} to go")
+        notifications.close(drain=True)
+        print("Notification worker stopped.")
+        counts = notifications.counts()
+        print(f"accepted={counts.accepted}  completed={counts.completed}  queued={counts.queued}")
+        print("Nobody was owed an email." if counts.accepted == counts.completed and counts.queued == 0
+              else f"{counts.accepted - counts.completed - counts.queued} accepted confirmations were not sent.")
 
 
 if __name__ == "__main__":
