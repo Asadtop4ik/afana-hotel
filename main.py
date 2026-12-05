@@ -15,7 +15,8 @@ Ctrl+C drains the queue before the app stops.
 P11: each request runs in one explicit transaction that holds both the booking and its idempotency key;
 it commits only when the answer is a 2xx (docs/adr-005-idempotent-booking.md).
 
-P12: a second engine to the replica on HOTEL_REPLICA_PORT (default 5433). The booking page and the search on a
+P12: a second engine to the replica on HOTEL_REPLICA_PORT (default 5433); HOTEL_READ_YOUR_WRITES_SECONDS (5) is how
+long a client's reads go to the primary after it booked or cancelled. The booking page and the search on a
 cache miss read through `reads`, outside any transaction; if the replica does not answer, the read is asked
 again on the primary (docs/adr-006-read-replica.md).
 """
@@ -25,7 +26,7 @@ import os
 import sys
 import threading
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 import uvicorn
@@ -38,7 +39,7 @@ from redis import Redis
 
 from hotel_booking.api import CountingReservationStore, Stats, create_app
 from hotel_booking.api_cache import AvailabilityCache, RedisKeyValueStore
-from hotel_booking.api_reads import ReadAnswer, ReadFrom
+from hotel_booking.api_reads import ReadAnswer, ReadFrom, ReadYourWrites
 from hotel_booking.notifications.internal import EmailNotificationSender, QueuedNotificationSender
 from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest, IdempotencyStore
 from hotel_booking.reservations.internal import (InMemoryReservationStore, PostgresIdempotencyStore,
@@ -110,6 +111,10 @@ def run_api() -> None:
     engine = create_engine(f"postgresql+psycopg://hotel:hotel@localhost:{os.getenv('HOTEL_DB_PORT', '5432')}/hotel")
     # P12: the same tables on the replica, through a second engine: one engine is one database.
     replica = create_engine(f"postgresql+psycopg://hotel:hotel@localhost:{os.getenv('HOTEL_REPLICA_PORT', '5433')}/hotel")
+    # P12: how long a guest's own reads stay on the primary after she writes. It must be far longer
+    # than the lag measured in Step 2 (docs/replica-lag.md); HOTEL_READ_YOUR_WRITES_SECONDS changes it.
+    own_writes = ReadYourWrites(lambda: datetime.now(timezone.utc),
+                                timedelta(seconds=int(os.getenv("HOTEL_READ_YOUR_WRITES_SECONDS", "5"))))
     rooms = PostgresRoomCatalog(engine).all()
     # P10: the mail server is slow, and the booking no longer waits for it. HOTEL_EMAIL_SECONDS
     # makes the sender as slow as a real one; the queue is what keeps that out of the request.
@@ -170,7 +175,7 @@ def run_api() -> None:
 
     # P09 Step 4 starts a second instance with HOTEL_PORT=5081, against the same database.
     try:
-        uvicorn.run(create_app(rooms, unit_of_work, reads, stats, cache, notifications.counts),
+        uvicorn.run(create_app(rooms, unit_of_work, reads, own_writes, stats, cache, notifications.counts),
                     host="localhost", port=int(os.getenv("HOTEL_PORT", "5080")))
     finally:
         # P10 Step 6: drain the queue before the worker stops, so a polite shutdown (Ctrl+C, SIGTERM)
