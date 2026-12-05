@@ -357,3 +357,12 @@ what happens without one); it shares no mutable state with anything except the q
 Start of P11: `docker compose up -d` (db and cache already running), `python -m unittest` → `Ran 19 tests ... OK`,
 `lint-imports` → `Contracts: 3 kept, 0 broken.` = 22 green. ADR-004's Consequences end on the counters being per
 instance; today adds ADR-005 beside it.
+
+## Step 1 · Make the bug real
+- Test `test_the_same_key_twice_makes_one_booking_and_returns_the_same_id` (test_api.py, `SafeRetryTests`): two identical
+  POSTs with `Idempotency-Key: k-7f3a` must both answer 201 with the same body and leave 1 reservation. Today the retry gets
+  `AssertionError: 201 != 409` - 409 Unavailable for Maya's own room (`Ran 20 tests ... FAILED (failures=1)`, the other 19 green).
+- The same thing against the real P10 app (PostgreSQL, `HOTEL_SLOW_STEP=2`), with the lost reply made real: `curl --max-time 1`
+  gives up after 1 s (`curl exit 28`, no answer), the app finishes the booking anyway; the retry with the same key gets
+  `HTTP/1.1 409 Conflict {"title":"Unavailable",...}`, and psql shows exactly one Confirmed row, `R351 | Maya | R7 | 2026-11-12 | 2026-11-14`.
+  Maya's phone says no room; the hotel holds R351 for her.
