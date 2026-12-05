@@ -549,3 +549,15 @@ the reads that may be a moment old.
   the cookie → 200 `Cancelled` from the primary. The first cookie-less read after the replica's restart was also answered by the
   primary - the app printed "The replica did not answer (terminating connection due to administrator command)": a pooled
   connection the restart had killed. The next read came from the replica. Written into the ADR's Consequences.
+
+## Check your project
+- The replica streams: `pg_stat_replication` → `172.20.0.4 | streaming | async` (also after Step 5's reset).
+- A guest sees her own booking: with replay paused, R102 with the booking's cookie → 200 from the primary (Step 4).
+- Everybody else reads the replica: the same read with no cookie → 404 from the replica while paused (Steps 3 and 4).
+- The window ends: six seconds later the cookie no longer sends the read to the primary (live), and the 4.9 s / 5.1 s test.
+- A stopped replica does not stop the app: reads from the primary, booking 201 in 5 ms (Step 5, experiment 1).
+- The primary does not wait for the replica: `sync_state = async`, `synchronous_commit = on` (the default) after Step 5.
+- docs/replica-lag.md (measurements + the two experiments) and docs/adr-006-read-replica.md (four sections) exist.
+- `python -m unittest` → `Ran 27 tests ... OK`; `lint-imports` → `Contracts: 3 kept, 0 broken.` The P09 race tool still answers
+  one 201 and one 409 (`CORRECT`), `tools/measure.py` 0.7 ms average with 2 database queries per 1,000 searches, `--demo` and
+  `--race` unchanged. diagrams.drawio has a ninth page, "Read replica"; README.md is now the overview of P03-P12.

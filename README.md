@@ -1,108 +1,157 @@
 # afana-hotel
 
-Hotel room booking app, built step by step over the course practices P03 → P12.
-The repository root is the lesson's `hotel-booking/` folder. Language: Python 3.10+ (runtime deps in requirements.txt, installed into .venv).
-Since P06 the app is a modular monolith: four modules with borders checked by import-linter.
-Since P07 it is a web app (FastAPI on http://localhost:5080) that keeps its rooms and reservations in PostgreSQL.
-Since P08 the free-room search is cached in Redis (cache-aside, TTL 30 s, a version raised by every booking and cancel); booking always reads PostgreSQL.
-Since P09 the booking rule holds under concurrency, with any number of instances: PostgreSQL enforces it with the exclusion constraint `reservations_no_overlap` (ADR-003), and ids come from the sequence `reservation_ids`.
-Since P10 the confirmation email is sent from a bounded in-memory queue by a background worker (ADR-004): a booking answers in
-milliseconds even with a slow mail server; when the queue (10) is full a confirmation is refused and counted, never waited for.
-Since P11 a booking can be retried safely (ADR-005): `POST /reservations` takes an optional `Idempotency-Key` header, the key is
-claimed in the same transaction as the booking (table `idempotency_keys`), a repeat answers the first 201 again and a key reused for
-a different request answers 422; `hotel_booking/api_retry.py` retries with backoff (100 → 3200 ms), full jitter and a deadline.
+A hotel room booking app, built step by step over the course practices P03 → P12. Guests search for free
+rooms, book a room for a stay, look at their booking and cancel it. Every practice took the same app one
+step further, from a few classes in memory to a web API that writes to a primary PostgreSQL and reads from a
+streaming replica.
+
+The repository root is the lesson's `hotel-booking/` folder. Language: Python 3.10+ (tested on 3.14).
+
+## What it is today (end of P12)
+
+- **A modular monolith** (P06, ADR-001): four modules - Rooms, Reservations, Payments, Notifications - under
+  `hotel_booking/`, each with a public contract (`__init__.py`) and private internals (`internal.py`); the
+  borders are checked by import-linter (3 contracts).
+- **An HTTP API** (P07, FastAPI on http://localhost:5080, contract `docs/openapi.yaml` 1.4.0):
+  `GET /rooms/availability`, `POST /reservations`, `GET /reservations/{id}`, `DELETE /reservations/{id}`,
+  `GET /stats`, `GET /openapi.yaml`. Errors are problem details (RFC 9457).
+- **PostgreSQL** holds rooms, reservations and idempotency keys (P07, `db/init.sql`).
+- **The booking rule holds under concurrency** (P09, ADR-003): the exclusion constraint `reservations_no_overlap`
+  refuses a second Confirmed reservation for the same room and night (409), with any number of app instances;
+  ids come from the sequence `reservation_ids`.
+- **Search is cached in Redis** (P08, ADR-002): cache-aside, TTL 30 s, a version raised by every booking and cancel.
+- **Confirmation emails leave the request** (P10, ADR-004): a bounded in-memory queue (10) with a worker; when it
+  is full a confirmation is refused and counted, never waited for; Ctrl+C drains it.
+- **A booking can be retried safely** (P11, ADR-005): an optional `Idempotency-Key` header is claimed in the
+  booking's transaction; a repeat answers the first 201 again, a key reused for another request answers 422.
+  `hotel_booking/api_retry.py` retries with backoff, full jitter and a deadline.
+- **A read replica with read-your-writes** (P12, ADR-006): a second PostgreSQL streams every change from the
+  primary. The booking page and the search on a cache miss read the replica; every write (and every read inside
+  a write) stays on the primary. A booking or cancel sets the cookie `hotel-wrote-at`, and for 5 seconds that
+  client's reads go to the primary, so a guest always sees her own booking. If the replica does not answer, the
+  read falls back to the primary. `Hotel-Read-From: primary|replica` says who answered.
+
+```
+guest ──HTTP──► app :5080 ──► cache  (Redis 8,          host port 16379)   search answers
+                    │   └───► db     (PostgreSQL 18,    host port 15432)   every write + her own reads
+                    └───────► replica (PostgreSQL 18,   host port 5433)    other reads, a few ms behind
+                                db ══ WAL stream (async, slot "replica") ══► replica
+```
 
 ## Run
 
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
 
-docker compose up -d                       # PostgreSQL 18 on localhost:15432, Redis 8 on localhost:16379
+docker compose up -d --wait                # db (PostgreSQL 18, localhost:15432), replica (localhost:5433), cache (Redis 8, localhost:16379)
 export HOTEL_DB_PORT=15432                 # 5432 is taken on this laptop; without it the app uses 5432
 export HOTEL_REDIS_PORT=16379              # 6379 is taken on this laptop; without it the app uses 6379
-.venv/bin/python main.py                   # the API on http://localhost:5080 (contract: GET /openapi.yaml, counters: GET /stats)
-HOTEL_SLOW_STEP=1 .venv/bin/python main.py # P09: 1 s between the check and the save, so the race is easy to aim at
-HOTEL_SLOW_STEP=1 HOTEL_PORT=5081 .venv/bin/python main.py   # a second instance on the same database
-.venv/bin/python tools/race_http.py [http://localhost:5081]  # Maya and Omar book R7 12-14 Nov at once -> one 201, one 409
-.venv/bin/python tools/measure.py          # in a 2nd terminal: 1,000 searches -> average, p95, GET /stats difference
-HOTEL_EMAIL_SECONDS=1 .venv/bin/python main.py   # P10: a mail server that takes 1 s (queue: HOTEL_QUEUE_CAPACITY=10, HOTEL_WORKERS=1)
-.venv/bin/python tools/burst.py            # 30 legal bookings (R7/R8, 1-15 Dec) as fast as it can, then GET /stats
-                                           # (run it again only after: psql ... -c "DELETE FROM reservations WHERE check_in >= '2026-12-01'")
-                                           # Ctrl+C in the app's terminal drains the queue and prints what it owed
-.venv/bin/python main.py --demo            # the P06 console demo (lists in memory)
-.venv/bin/python main.py --race            # two guests book R7 at the same moment (list store) -> "Only one guest has R7."
-curl -s -X POST -H "Content-Type: application/json" -H "Idempotency-Key: k-7f3a" --data @docs/requests/maya-r7.json \
-     http://localhost:5080/reservations      # P11: send it twice -> the same 201 twice, one reservation
-
-.venv/bin/python -m unittest -v            # 23 tests: test_booking_service.py (8) + test_api.py (8 API, 2 of them concurrency; 3 queue; 4 safe retry)
-.venv/bin/lint-imports                     # 3 border contracts -> "Contracts: 3 kept, 0 broken."
+                                           # HOTEL_REPLICA_PORT defaults to 5433, the replica's port here
+.venv/bin/python main.py                   # the API on http://localhost:5080
 ```
 
-Try it: `curl -s "http://localhost:5080/rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14"`,
-`curl -s -X POST -H "Content-Type: application/json" --data @docs/requests/maya-r7.json http://localhost:5080/reservations`,
-`curl -s -X DELETE http://localhost:5080/reservations/R101` (all seven checks: docs/api-check.md).
+First time, or after changing `db/init.sql`: `docker compose down -v && docker compose up -d --wait`
+(init.sql only runs on an empty volume, and it creates the replication slot the replica needs).
 
-## Layout
+Environment variables of `main.py`:
+
+| Variable | Default | Practice | What it does |
+| --- | --- | --- | --- |
+| `HOTEL_PORT` | 5080 | P09 | the API's port (a second instance: 5081) |
+| `HOTEL_DB_PORT` | 5432 | P07 | the primary PostgreSQL (here 15432) |
+| `HOTEL_REDIS_PORT` | 6379 | P08 | Redis (here 16379) |
+| `HOTEL_REPLICA_PORT` | 5433 | P12 | the replica PostgreSQL |
+| `HOTEL_READ_YOUR_WRITES_SECONDS` | 5 | P12 | how long a client's reads go to the primary after it wrote |
+| `HOTEL_SLOW_STEP` | 0 | P09 | seconds between the overlap check and the save, to aim at the race |
+| `HOTEL_EMAIL_SECONDS` | 0 | P10 | a slow mail server |
+| `HOTEL_QUEUE_CAPACITY` / `HOTEL_WORKERS` | 10 / 1 | P10 | the confirmation queue |
+
+Try it:
 
 ```
-docs/
-  requirements.md            requirements R1–R6 with checks and proof lines
-  design-notes.md            answers from each lesson step (P03 race, P04 refactoring, P06 modules and proof, P07 API and PostgreSQL, P08 cache, P09 race, P10 queue,
-                             P11 lost reply and safe retry, with the evidence)
-  quality-scenarios.md       stakeholders and quality scenarios S1–S6, each with a measure
-  contexts.md                bounded contexts Rooms, Reservations, Payments, Notifications:
-                             words, rules and rule owners, what crosses each border
-  adr-001-modular-monolith.md  ADR-001: one app with four modules and architecture checks
-  l04-notes.md               the three answers from L04 (peak load, why a server and a database, request path)
-  capacity.md                capacity estimate: 5 assumptions, 5 results, answered by P08's measurements
-  openapi.yaml               the API contract 1.3.0: 3 operations + GET /stats (4 cache + 4 notification counters), 6 error titles; Idempotency-Key on POST
-  cache-experiment.md        P08: measurements without/with the cache, the stale result, after invalidation, the hot key
-  adr-002-cache-availability.md  ADR-002: cache-aside in Redis for the search only, TTL 30 s + version
-  interleaving.md            P09: the race trace (write skew) and the four repairs with what each cost
-  adr-003-booking-concurrency.md  ADR-003: the booking rule as a PostgreSQL exclusion constraint, pre-check kept
-  queue-trace.md             P10: the email inside the request (1.04 s), with a queue, unbounded, bounded, shutdown, what it still loses
-  adr-004-notification-concurrency.md  ADR-004: confirmations from a bounded queue (10, 1 worker), five other shapes rejected
-  adr-005-idempotent-booking.md  ADR-005: Idempotency-Key claimed in the booking's transaction, 201 again or 422; backoff with jitter
-  api-check.md               seven requests against PostgreSQL + the restart check, with the real answers
-  requests/                  the JSON bodies curl sends (maya-r7, omar-r7, omar-r8)
-  diagrams.drawio            8 pages: Use cases, Classes, Sequence - book, Sequence - cancel,
-                             Activity - book, Classes - after, Context map, Modules (open in app.diagrams.net)
-db/init.sql                  btree_gist, the rooms and reservations tables (+ R7, R8), the constraint reservations_no_overlap,
-                             the sequence reservation_ids, the idempotency_keys table (P11); runs on the first start of the container
-docker-compose.yml           db: PostgreSQL 18 (db hotel, user hotel/hotel), volume hotel-data; cache: Redis 8 (no volume)
-hotel_booking/               each module: __init__.py (+ named files) = public contract, internal.py = internal code
-  api.py                     the HTTP API (outside the modules): GET /rooms/availability, POST /reservations,
-                             DELETE /reservations/{id}, GET /openapi.yaml, GET /stats; Stats, CountingReservationStore
-  api_cache.py               the search cache: KeyValueStore, RedisKeyValueStore, AvailabilityCache
-  api_retry.py               P11: with_backoff - retry with backoff (100 ms doubling to 3200 ms), full jitter and a deadline
-  rooms/                     Room, RoomCatalog | InMemoryRoomCatalog, PostgresRoomCatalog
-  reservations/              domain.py (DateRange, Guest, Reservation, ReservationStatus),
-                             booking.py (ReservationStore, BookingResult, BookingService), idempotency.py (KeyClaim, IdempotencyStore)
-                             | InMemoryReservationStore, PostgresReservationStore, InMemoryIdempotencyStore, PostgresIdempotencyStore
-  payments/                  PaymentStatus, PaymentService | SimulatedPaymentService (used from P17)
-  notifications/             Confirmation, NotificationSender, NotificationCounts | EmailNotificationSender (send_seconds),
-                             SmsNotificationSender, QueuedNotificationSender (bounded queue, worker threads, counts, close(drain))
-tools/burst.py               P10: 30 bookings one after another, then GET /stats
-tools/race_http.py           P09: two POST /reservations for the same room and nights at the same moment
-main.py                      the wiring: the only app file that names internal classes; API (PostgreSQL + Redis + the notification
-                             queue, drained on Ctrl+C; one transaction per request, committed only on a 2xx) / demo / race
-tools/measure.py             1,000 searches one after another: average, p95, total, GET /stats difference
-pyproject.toml               import-linter: the 3 border contracts
-requirements.txt             fastapi, uvicorn, sqlalchemy, psycopg[binary], httpx, redis, import-linter (pinned)
-test_booking_service.py      the 8 behaviour tests from P04
-test_api.py                  the 8 API tests (FastAPI TestClient, list store, cache in a dictionary; 2 concurrency tests from P09)
-                             + QueueTests: the 3 P10 tests of the bounded queue + SafeRetryTests: the 4 P11 tests (same key twice,
-                             reused key 422, two keys two bookings, the retry helper stops at its deadline)
+curl -s "http://localhost:5080/rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14"
+curl -s -c jar.txt -X POST -H "Content-Type: application/json" --data @docs/requests/maya-r7.json http://localhost:5080/reservations
+curl -s -i -b jar.txt http://localhost:5080/reservations/R101      # within 5 s: Hotel-Read-From: primary
+curl -s -i http://localhost:5080/reservations/R101                 # no cookie:  Hotel-Read-From: replica
+curl -s -X DELETE http://localhost:5080/reservations/R101           # 204, then 404
+curl -s -X POST -H "Content-Type: application/json" -H "Idempotency-Key: k-7f3a" \
+     --data @docs/requests/maya-r7.json http://localhost:5080/reservations   # send twice -> one booking
+curl -s http://localhost:5080/stats
+```
+
+The replica, by hand:
+
+```
+docker compose exec db psql -U hotel -d hotel -c "SELECT client_addr, state, sync_state FROM pg_stat_replication;"   # streaming | async
+docker compose exec replica psql -U hotel -d hotel -c "SELECT pg_wal_replay_pause();"    # make the replica fall behind
+docker compose exec replica psql -U hotel -d hotel -c "SELECT pg_wal_replay_resume();"
+```
+
+Tools and demos:
+
+```
+HOTEL_SLOW_STEP=1 .venv/bin/python main.py   # then:
+.venv/bin/python tools/race_http.py [http://localhost:5081]   # Maya and Omar book R7 12-14 Nov at once -> one 201, one 409
+.venv/bin/python tools/measure.py            # 1,000 searches: average, p95, GET /stats difference
+.venv/bin/python tools/burst.py              # 30 bookings (R7/R8, 1-15 Dec) as fast as possible, then GET /stats
+.venv/bin/python main.py --demo              # the P06 console demo (lists in memory)
+.venv/bin/python main.py --race              # two guests book R7 at the same moment (list store) -> "Only one guest has R7."
+```
+
+Checks:
+
+```
+.venv/bin/python -m unittest -v              # 27 tests: test_booking_service.py (8) + test_api.py (19)
+.venv/bin/lint-imports                       # "Contracts: 3 kept, 0 broken."
 ```
 
 ## Practices
 
-- P03 — from requirements to the first code: done (tag `p03-done`)
-- P04 — refactoring with SOLID, same behaviour, dependencies behind interfaces: done (tag `p04-done`)
-- P05 — split the hotel into bounded contexts (design only, code unchanged, same 8 tests): done (tag `p05-done`)
-- P06 — four contexts become modules with checked borders (8 tests + 3 import-linter contracts, same demo, race still there): done (tag `p06-done`)
-- P07 — capacity estimate, OpenAPI contract, HTTP API with FastAPI and PostgreSQL stores (12 tests + 3 contracts, seven requests checked, booking survives a restart): done (tag `p07-done`)
-- P08 — measure the search, cache it in Redis (cache-aside, TTL 30 s, version invalidation), see the stale result (14 tests + 3 contracts; 2,000 → 2 database queries per 1,000 searches): done (tag `p08-done`)
-- P09 — reproduce the double booking through the API, compare four repairs (in-process lock, FOR UPDATE on a guard row, optimistic version, exclusion constraint) and keep the constraint (16 tests + 3 contracts; race: one 201, one 409 with one or two instances): done (tag `p09-done`)
-- P10 — take the confirmation email out of the request: measure it (1.04 s per booking), a bounded queue with one worker and four counters on GET /stats, backpressure (30 bookings 201, 19 emails refused and counted), drain on shutdown, ADR-004 (19 tests + 3 contracts): done (tag `p10-done`)
-- P11 — request failure and safe retry: reproduce the lost reply (retry → 409 for the guest's own room), an `Idempotency-Key` claimed in the booking's transaction (`idempotency_keys`), 201 again for a repeat, 422 for a reused key, a deadlocked INSERT retried once, `with_backoff` with full jitter and a deadline, ADR-005 (23 tests + 3 contracts): done (tag `p11-done`)
+| Practice | What it added | Tag | Main docs |
+| --- | --- | --- | --- |
+| P03 | Requirements R1-R6, use cases, class and activity design, the first code with proof lines; the double-booking race seen in memory | `p03-done` | [requirements](docs/requirements.md), [design notes](docs/design-notes.md) |
+| P04 | Refactoring with SOLID: same behaviour, dependencies behind interfaces (store, notification sender); the 8 behaviour tests | `p04-done` | [design notes](docs/design-notes.md) |
+| P05 | Bounded contexts Rooms, Reservations, Payments, Notifications; quality scenarios (design only) | `p05-done` | [contexts](docs/contexts.md), [quality scenarios](docs/quality-scenarios.md) |
+| P06 | The contexts become modules with checked borders (import-linter, 3 contracts) | `p06-done` | [ADR-001](docs/adr-001-modular-monolith.md) |
+| P07 | Capacity estimate, OpenAPI contract, FastAPI app, PostgreSQL stores in Docker | `p07-done` | [capacity](docs/capacity.md), [L04 notes](docs/l04-notes.md), [API check](docs/api-check.md), [openapi.yaml](docs/openapi.yaml) |
+| P08 | Search measured, then cached in Redis (cache-aside, TTL + version); the stale result seen; GET /stats | `p08-done` | [cache experiment](docs/cache-experiment.md), [ADR-002](docs/adr-002-cache-availability.md) |
+| P09 | Double booking reproduced over HTTP, four repairs compared, the exclusion constraint kept; ids from a sequence | `p09-done` | [interleaving](docs/interleaving.md), [ADR-003](docs/adr-003-booking-concurrency.md) |
+| P10 | The confirmation email out of the request: a bounded queue, backpressure, drain on shutdown | `p10-done` | [queue trace](docs/queue-trace.md), [ADR-004](docs/adr-004-notification-concurrency.md) |
+| P11 | The lost reply reproduced; Idempotency-Key in the booking's transaction; deadlock retry; backoff with jitter and deadline | `p11-done` | [ADR-005](docs/adr-005-idempotent-booking.md) |
+| P12 | A streaming read replica, its lag measured, the empty refresh reproduced, read-your-writes by cookie, the replica stopped twice | `p12-done` | [replica lag](docs/replica-lag.md), [ADR-006](docs/adr-006-read-replica.md) |
+
+Every practice's step-by-step answers and evidence are in [docs/design-notes.md](docs/design-notes.md).
+The diagrams (use cases, classes, sequences, activity, context map, modules, read replica) are the 9 pages of
+[docs/diagrams.drawio](docs/diagrams.drawio) (open in app.diagrams.net).
+
+## Layout
+
+```
+docker-compose.yml           db (PostgreSQL 18, volume hotel-data, pg_hba.conf, max_slot_wal_keep_size=1GB),
+                             replica (pg_basebackup on first start, then hot standby; volume replica-data), cache (Redis 8)
+db/init.sql                  btree_gist, rooms + reservations (constraint reservations_no_overlap), sequence reservation_ids,
+                             idempotency_keys, the physical replication slot 'replica'; seeds R7, R8
+db/pg_hba.conf               who may connect to the primary, including the replica's replication connection
+main.py                      the wiring (the only app file that names internal classes): engines for primary and replica,
+                             Redis, the notification queue, unit_of_work (one transaction per write request), reads (replica
+                             with fallback), ReadYourWrites; also --demo and --race
+hotel_booking/
+  api.py                     the HTTP endpoints, Stats, CountingReservationStore, problem details
+  api_cache.py               KeyValueStore, RedisKeyValueStore, AvailabilityCache (P08)
+  api_retry.py               with_backoff (P11)
+  api_reads.py               ReadFrom, ReadAnswer, ReadWork, ReadYourWrites (P12)
+  rooms/                     Room, RoomCatalog | InMemoryRoomCatalog, PostgresRoomCatalog
+  reservations/              domain.py, booking.py (BookingService, ReservationStore), idempotency.py
+                             | in-memory and PostgreSQL stores for reservations and idempotency keys
+  payments/                  PaymentStatus, PaymentService | SimulatedPaymentService
+  notifications/             Confirmation, NotificationSender | Email/Sms senders, QueuedNotificationSender
+tools/                       race_http.py (P09), measure.py (P08), burst.py (P10)
+test_booking_service.py      the 8 behaviour tests (P04)
+test_api.py                  API tests (list store, cache in a dictionary, replica that can be behind), queue tests,
+                             safe-retry tests, read-replica tests
+pyproject.toml               import-linter contracts
+requirements.txt             fastapi, uvicorn, sqlalchemy, psycopg[binary], httpx, redis, import-linter (pinned)
+docs/                        requirements, design notes, contexts, quality scenarios, capacity, API contract, experiments
+                             (api-check, cache-experiment, interleaving, queue-trace, replica-lag), ADR-001..006,
+                             diagrams.drawio, requests/ (the JSON bodies curl sends)
+```
