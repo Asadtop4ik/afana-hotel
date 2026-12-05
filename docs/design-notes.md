@@ -201,3 +201,9 @@ Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contr
 
 ## Cache rule
 Booking never reads the cache: POST /reservations and DELETE /reservations/{id} always ask PostgreSQL, the source of truth. Seen in Step 5: a stale search still listed R7 after Maya booked it, and Omar's request for R7 still got 409 (docs/cache-experiment.md, "Stale result").
+
+## Invalidate on every change (Step 6)
+- POST (only 201) and DELETE (only 204) call `cache.invalidate()` (`INCR availability:version`) after the unit of work, when PostgreSQL already has the change; raised earlier, a search in between could store the old answer under the new version.
+- One number instead of deleting keys: every stay that overlaps a booking would have to go; the version makes all old copies unreachable at once and their TTL removes them.
+- Checks: 14 tests (8 behaviour + 6 API) + 3 contracts = 17 green. Without the POST invalidate line the fresh-search test fails at its second search.
+- The four requests again: the third answer is R8 only (docs/cache-experiment.md, "After invalidation").

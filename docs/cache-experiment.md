@@ -80,3 +80,42 @@ How long it stayed stale: the copy was stored at 17:54:01. A search at 17:54:30 
 at 17:54:33 `KEYS "availability:*"` was empty (the 30 s TTL had ended) and the search was a miss that answered
 R8 only (`{"searches":4,"databaseQueries":8,"cacheHits":2,"cacheMisses":2}`). Without invalidation the TTL is the
 only limit: the list can be wrong for up to 30 seconds after a booking.
+
+## After invalidation (Step 6)
+
+A successful POST /reservations (201) or DELETE /reservations/{id} (204) now runs `INCR availability:version`
+after the unit of work has saved the change in PostgreSQL. 409, 400 and 404 change nothing and leave the version alone.
+
+The same four requests, again from an empty database and cache (app stopped, `docker compose down -v`, `up -d`, app started):
+
+```
+GET /rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14
+200 {"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R7","type":"Standard"},{"number":"R8","type":"Deluxe"}],"next":null}
+
+POST /reservations   {"guestName":"Maya","guestEmail":"maya@example.com","room":"R7","checkIn":"2026-11-12","checkOut":"2026-11-14"}
+201 {"id":"R101","status":"Confirmed","notificationFailed":false}
+                                                 (redis-cli GET availability:version → 1)
+GET /rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14
+200 {"checkIn":"2026-11-12","checkOut":"2026-11-14","rooms":[{"number":"R8","type":"Deluxe"}],"next":null}
+
+POST /reservations   {"guestName":"Omar","guestEmail":"omar@example.com","room":"R7","checkIn":"2026-11-13","checkOut":"2026-11-15"}
+409 {"title":"Unavailable","status":409,"detail":"The room is booked for at least one night of this stay."}
+                                                 (redis-cli GET availability:version → still 1)
+```
+
+The third answer is now fresh: R8 only. Maya's booking raised the version to 1, so the second search built the key
+`availability:v1:2026-11-12:2026-11-14`, missed, and asked PostgreSQL. `GET /stats` →
+`{"searches":2,"databaseQueries":8,"cacheHits":0,"cacheMisses":2}`. `KEYS "availability:*"` right after showed
+`availability:v0:…` (the old copy, unreachable, gone when its 30 s end), `availability:v1:…` and `availability:version`.
+
+Tests: `test_the_second_search_is_answered_by_the_cache` and `test_a_booking_and_a_cancel_make_the_next_search_fresh`;
+`python -m unittest` → `Ran 14 tests ... OK`, `lint-imports` → `Contracts: 3 kept, 0 broken.` (17 green).
+With the POST invalidate line removed, the second test failed at its second search, exactly as expected:
+
+```
+FAIL: test_a_booking_and_a_cancel_make_the_next_search_fresh (test_api.ApiTests.test_a_booking_and_a_cancel_make_the_next_search_fresh)
+AssertionError: '{"ch[60 chars]r":"R8","type":"Deluxe"}],"next":null}' != '{"ch[60 chars]r":"R7","type":"Standard"},{"number":"R8","typ[22 chars]ull}'
+FAILED (failures=1)
+```
+
+The line was put back: 14 tests OK again.
