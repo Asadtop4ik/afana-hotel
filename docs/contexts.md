@@ -73,3 +73,16 @@ Job: tells guests what happened, by email or SMS.
 | Confirmation message | The email or SMS that tells the guest their booking is confirmed: "R101 is confirmed: room R7, 12–14 November" |
 | Sent | The message reached the email or SMS provider |
 | Failed | The message could not be sent; it is recorded, and the reservation does not change |
+
+## Same word, different meaning
+
+| Word | Rooms | Reservations | Payments | Notifications |
+|---|---|---|---|---|
+| Room | R8 itself: Deluxe, its nightly price, in or out of service | Only the number R8 written on a reservation | Not used | Text in the message: "Room R8" |
+| Status | In service / out of service | Confirmed / Cancelled | Paid / Declined | Sent / Failed |
+| Cancel | Take a room off sale | Withdraw a reservation; its nights are free again | Refund a deposit | Not used |
+
+If Notifications could change a reservation's status to Failed, one failed SMS would turn Maya's
+Confirmed R101 into Failed, R7 would look free for 12–14 Nov and Maya would lose her room because of
+a message, which breaks rule R6 (a failed confirmation never cancels or changes the booking).
+So each context keeps its own status, next to the rules that change it.
