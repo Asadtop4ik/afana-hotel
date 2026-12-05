@@ -31,3 +31,5 @@ Double booking! Both requests checked before either one saved.
 **What happened:** both requests called `store.has_overlap(R7, 12–14 Nov)` while the store was still empty (Maya at 0.0 s, Omar at 0.1 s), so both got `False`, and both then saved a Confirmed reservation (R101 at 0.5 s, R102 at 0.6 s), breaking R3 even though each request on its own is correct. The problem lives in `reserve()` between the check `self.store.has_overlap(room, stay)` and the act `self.store.save(reservation)` — the `time.sleep(self.slow_step_seconds)` gap — where another request can change the answer that was already checked (a check-then-act race condition).
 
 Not fixed today on purpose: a lock in the code would only help while the app runs as one process, and real hotels run several copies. P09 fixes it in the database.
+
+# P04 design notes
