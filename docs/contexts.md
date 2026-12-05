@@ -122,3 +122,66 @@ In our P04 code cards 1–3 already live in Reservations' classes: `Reservation.
 only CONFIRMED blocks), `DateRange.is_valid` (card 2) and `Reservation.cancel` (card 3). Card 8 is
 half there: `BookingService.reserve` catches the sender's error and keeps the booking
 (`notification_failed=True`); recording Failed comes with Notifications' own model.
+
+## Between contexts
+
+One subsection per arrow on the draw.io page "Context map". Only the listed fields cross a border;
+everything else stays inside its context.
+
+### Reservations → Notifications: ReservationConfirmed (event)
+
+Sent when: a reservation is saved as Confirmed.
+
+Fields:
+- reservationId: R101
+- guestEmail: maya@example.com
+- roomNumber: R7
+- checkIn: 2026-11-12
+- checkOut: 2026-11-14
+
+Reservations does not wait for an answer. A failed message never changes R101 (rule R6).
+
+Never crosses: Reservations' list of reservations. Notifications never reads it.
+
+Today (P04 code) the announcement is still a method call, `NotificationSender.send_confirmation(reservation)`,
+that passes the whole `Reservation`. In P06 these five fields become Notifications' own
+`Confirmation` dataclass (`reservation_id`, `guest_email`, `room_number`, `check_in`, `check_out`)
+in `hotel_booking/notifications/__init__.py`, so Notifications no longer imports `Reservation`.
+
+### Reservations → Rooms: which rooms exist? (question)
+
+Sent when: Reservations needs the rooms on sale, to search free rooms for a stay or to check that
+the room a guest asks for exists.
+
+What Reservations sends: nothing but the question (later: the stay, so Rooms can leave out rooms that
+are out of service on those nights).
+
+The answer and its fields: the list of rooms on sale, each with
+- number: R7
+- type: Standard (R8: Deluxe)
+
+Reservations waits for the list, then applies its own booking rule to it.
+
+Never crosses: nightly prices and the out-of-service list itself; Rooms answers only with rooms on sale.
+In the other direction Rooms never sees reservations, guests or stays it was not asked about.
+
+Today (P04 code) the answer is the `rooms: list[Room]` passed to `BookingService` by `main.py`.
+
+### Reservations → Payments: take a deposit (question, from P17)
+
+Sent when: a guest books and the hotel wants a deposit (comes with P17).
+
+What Reservations sends:
+- reservationId: R101
+- amount: 30% of the stay's price, e.g. 2 nights × 100 = 200 → 60
+
+The answer and its fields:
+- reservationId: R101
+- status: Paid or Declined
+
+Reservations waits for the answer.
+
+Never crosses: card numbers and the payment provider's details stay in Payments; the guest's other
+reservations and the booking rule stay in Reservations.
+
+Not in code yet: the deposit and the Payments context arrive in P17.
