@@ -14,3 +14,20 @@ Low-level design decides which classes the app has (DateRange, Guest, Room, Rese
 
 ## Prediction
 Written before the first run: Nora's line will be `Nora books R7 14-16 Nov: Accepted R102`. She shares no night with Maya (Maya checks out on the 14th, Nora checks in on the 14th), and the id is R102 because ids are `R{101 + number of saved reservations}` and Omar's refused request saved nothing, so only R101 exists when Nora books.
+
+## The race
+**Prediction:** every single-request example passed, but if Maya and Omar book R7 for 12–14 November at the same moment, I expect R7 to end up with **2** Confirmed reservations, because nothing stops the second request from checking before the first one has saved.
+
+**What I ran:** `python3 hotel_booking.py --race` (5 runs, every run ≈ 0.66 s, the same output every time):
+
+```
+Maya and Omar both book R7 for 12-14 Nov at the same moment...
+Maya: Accepted R101
+Omar: Accepted R102
+Confirmed reservations for R7 on 12-14 Nov: 2
+Double booking! Both requests checked before either one saved.
+```
+
+**What happened:** both requests called `store.has_overlap(R7, 12–14 Nov)` while the store was still empty (Maya at 0.0 s, Omar at 0.1 s), so both got `False`, and both then saved a Confirmed reservation (R101 at 0.5 s, R102 at 0.6 s), breaking R3 even though each request on its own is correct. The problem lives in `reserve()` between the check `self.store.has_overlap(room, stay)` and the act `self.store.save(reservation)` — the `time.sleep(self.slow_step_seconds)` gap — where another request can change the answer that was already checked (a check-then-act race condition).
+
+Not fixed today on purpose: a lock in the code would only help while the app runs as one process, and real hotels run several copies. P09 fixes it in the database.
