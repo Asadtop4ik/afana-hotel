@@ -538,3 +538,14 @@ the reads that may be a moment old.
   Idempotency-Key, the retry would have answered R105 instead of a 409. `statement_timeout` would not have helped: it covers the
   statement, not the wait after COMMIT. A single commit cost ~2.0 ms without waiting and ~2.4 ms with it on one laptop - the wait
   is cheap here, the real cost is that a stopped replica stops every booking.
+
+## Step 6 · ADR-006
+- docs/adr-006-read-replica.md: Context (my lag numbers: ~2 ms quiet, 17-30 MB and 144-169 ms after 200 000 rows; the Step 3
+  404), Decision (writes and reads inside writes on the primary; search on a miss and the booking page on the replica; the 5 s
+  cookie for her own reads; fallback to the primary; async), Consequences (the 30-second stale search in Redis that ends in a
+  late 409, the promise belongs to the device, the window is a guess, a frozen replica is not detected, a lost primary loses
+  bookings), Rejected (all reads on the primary, remote_apply with Step 5's evidence, the LSN in the cookie, an in-memory list).
+- Seen while checking that a cancel sets the cookie too: DELETE R105 → 204 with `set-cookie: hotel-wrote-at=...`, then R105 with
+  the cookie → 200 `Cancelled` from the primary. The first cookie-less read after the replica's restart was also answered by the
+  primary - the app printed "The replica did not answer (terminating connection due to administrator command)": a pooled
+  connection the restart had killed. The next read came from the replica. Written into the ADR's Consequences.
