@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 
 from hotel_booking.domain import DateRange, Guest, Reservation
-from hotel_booking.notifications import NotificationSender
+from hotel_booking.notifications import Confirmation, NotificationSender
 from hotel_booking.rooms import Room
 from hotel_booking.stores import ReservationStore
 
@@ -43,7 +43,9 @@ class BookingService:
         reservation = Reservation(f"R{101 + self.store.count()}", guest, room, stay)
         self.store.save(reservation)
         try:
-            self.notifications.send_confirmation(reservation)
+            # Notifications gets its own message: the five fields it needs, not the Reservation.
+            self.notifications.send_confirmation(
+                Confirmation(reservation.id, guest.email, room.number, stay.check_in, stay.check_out))
         except Exception:
             # R6: the booking is already saved, so a failed message must not undo or hide it.
             return BookingResult("Accepted", reservation.id, notification_failed=True)
