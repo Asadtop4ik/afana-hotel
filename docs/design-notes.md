@@ -373,3 +373,19 @@ instance; today adds ADR-005 beside it.
 - `docker compose down -v` (volume `afana-hotel_hotel-data` removed), `docker compose up -d`; `\d idempotency_keys` shows the four
   columns and `"idempotency_keys_pkey" PRIMARY KEY, btree (key)`. The reservations table is empty again (R101, R103, R349, R351 gone).
 - Checks: 19 green tests + 3 contracts, and the Step 1 test still fails (`201 != 409`) - nothing uses the table yet.
+
+## Step 3 · Claim the key with the booking
+- `hotel_booking/reservations/idempotency.py`: `KeyClaim`, `IdempotencyStore` (claim, complete, release), exported by the module.
+  `internal.py`: `InMemoryIdempotencyStore` (a dictionary under one lock) and `PostgresIdempotencyStore` (an `IdempotencyKeyRow`
+  on the SAME session as `PostgresReservationStore`, INSERT in a savepoint). `save_changes` now flushes; it does not commit.
+- `main.py`: `unit_of_work(work)` opens `session.begin()`, gives `work` a BookingService and the key store on that one transaction,
+  and commits only when the answer is a 2xx; otherwise it rolls back. `api.py`: every handler (search, book, cancel) returns its answer
+  to the unit of work; POST reads `Idempotency-Key`, claims the key, books, then `complete` (201) or `release` (refused).
+  The hash is md5 of `guestName|guestEmail|room|checkIn|checkOut` - for Maya `99c8ae707a99eb75c0e74a65960b1c56`, equal to PostgreSQL's
+  `md5('Maya|maya@example.com|R7|2026-11-12|2026-11-14')` (`same_as_sql_md5 = t`).
+- Against PostgreSQL: Maya with `k-7f3a` → 201 R101 and the key row `k-7f3a | ... | R101`; the retry → `500 Internal Server Error`
+  (`psycopg.errors.UniqueViolation: duplicate key value violates unique constraint "idempotency_keys_pkey"`) - the key collides, nothing is
+  booked twice; Omar with `k-omar` on overlapping nights → 409 and NO key row left (rolled back); a booking without the header → 201 R102
+  as in P10; search, cancel 204, cancel again 404 unchanged.
+- Checks: 19 tests OK + 3 contracts; the Step 1 test now fails on the duplicate key (`KeyError: 'duplicate key value violates unique
+  constraint "idempotency_keys_pkey": k-7f3a'`) rather than on a 409.

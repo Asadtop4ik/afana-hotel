@@ -1,4 +1,4 @@
-"""P10 - Hotel booking: the P09 app with the confirmation email sent from a bounded queue.
+"""P11 - Hotel booking: the P10 app with a booking that can be retried safely (Idempotency-Key, one transaction).
 
   python main.py             the HTTP API on http://localhost:5080 (HOTEL_PORT changes the port)
                              first: docker compose up -d; HOTEL_DB_PORT / HOTEL_REDIS_PORT if 5432 / 6379 are taken
@@ -11,6 +11,9 @@ what makes the race in tools/race_http.py happen on every run instead of now and
 P10: HOTEL_EMAIL_SECONDS makes the confirmation sender as slow as a real mail server;
 HOTEL_QUEUE_CAPACITY (10) and HOTEL_WORKERS (1) size the queue that sends it away from the request.
 Ctrl+C drains the queue before the app stops.
+
+P11: each request runs in one explicit transaction that holds both the booking and its idempotency key;
+it commits only when the answer is a 2xx (docs/adr-005-idempotent-booking.md).
 """
 from __future__ import annotations
 
@@ -18,11 +21,12 @@ import os
 import sys
 import threading
 import time
-from contextlib import contextmanager
 from datetime import date
+from typing import Callable
 
 import uvicorn
 from sqlalchemy import create_engine
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from redis import Redis
@@ -30,8 +34,9 @@ from redis import Redis
 from hotel_booking.api import CountingReservationStore, Stats, create_app
 from hotel_booking.api_cache import AvailabilityCache, RedisKeyValueStore
 from hotel_booking.notifications.internal import EmailNotificationSender, QueuedNotificationSender
-from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest
-from hotel_booking.reservations.internal import InMemoryReservationStore, PostgresReservationStore
+from hotel_booking.reservations import BookingResult, BookingService, DateRange, Guest, IdempotencyStore
+from hotel_booking.reservations.internal import (InMemoryReservationStore, PostgresIdempotencyStore,
+                                                 PostgresReservationStore)
 from hotel_booking.rooms import Room
 from hotel_booking.rooms.internal import InMemoryRoomCatalog, PostgresRoomCatalog
 
@@ -115,13 +120,24 @@ def run_api() -> None:
     # Step 1 widens the gap between the check and the save, so the race happens every run.
     slow_step = float(os.getenv("HOTEL_SLOW_STEP", "0"))
 
-    @contextmanager
-    def unit_of_work():
-        # One request: a fresh store over its own session, counted for GET /stats; save what changed at the end.
+    def unit_of_work(work: Callable[[BookingService, IdempotencyStore], Response]) -> Response:
+        # One request: a fresh store over its own session, counted for GET /stats; save what changed
+        # at the end. P11 makes it one transaction, shared by the reservations and the idempotency
+        # keys, and commits only when the request succeeded - so a refused booking leaves no key
+        # behind, and a crash midway leaves neither the key nor the booking.
+        # If work raises, closing the session rolls the transaction back.
         with Session(engine) as session:
+            transaction = session.begin()
             store = PostgresReservationStore(session, rooms)
-            yield BookingService(rooms, CountingReservationStore(store, stats), notifications, slow_step_seconds=slow_step)
+            keys = PostgresIdempotencyStore(session)
+            answer = work(BookingService(rooms, CountingReservationStore(store, stats), notifications,
+                                         slow_step_seconds=slow_step), keys)
             store.save_changes()
+            if 200 <= answer.status_code < 300:
+                transaction.commit()
+            else:
+                transaction.rollback()
+            return answer
 
     # P09 Step 4 starts a second instance with HOTEL_PORT=5081, against the same database.
     try:

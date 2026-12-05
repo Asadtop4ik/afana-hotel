@@ -8,7 +8,6 @@ Run them with the other tests from the hotel-booking folder:  python -m unittest
 import threading
 import time
 import unittest
-from contextlib import contextmanager
 from datetime import date
 
 from fastapi import FastAPI
@@ -19,7 +18,7 @@ from hotel_booking.api_cache import AvailabilityCache
 from hotel_booking.notifications import Confirmation
 from hotel_booking.notifications.internal import EmailNotificationSender, QueuedNotificationSender
 from hotel_booking.reservations import BookingService, DateRange, Guest, OverlapRejected, Reservation
-from hotel_booking.reservations.internal import InMemoryReservationStore
+from hotel_booking.reservations.internal import InMemoryIdempotencyStore, InMemoryReservationStore
 from hotel_booking.rooms import Room
 
 R7 = Room("R7", "Standard")
@@ -51,16 +50,18 @@ class InMemoryKeyValueStore:
 def new_app(slow_step_seconds: float = 0) -> tuple[FastAPI, InMemoryReservationStore]:
     """The web app with the in-memory store and cache, and the store itself so a test can count its rows.
     slow_step_seconds widens the gap between the check and the save, like HOTEL_SLOW_STEP."""
-    stats = Stats()
     store = InMemoryReservationStore()
-    service = BookingService([R7, R8], CountingReservationStore(store, stats), EmailNotificationSender(),
-                             slow_step_seconds=slow_step_seconds)
+    keys = InMemoryIdempotencyStore()  # P11: one store for the whole test, as one table serves a whole run
+    stats = Stats()
+    rooms = [R7, R8]
 
-    @contextmanager
-    def unit_of_work():
-        yield service  # a list in memory has nothing to save at the end of a request
+    def unit_of_work(work):
+        # A list in memory has nothing to save at the end of a request, and nothing to roll back.
+        return work(BookingService(rooms, CountingReservationStore(store, stats), EmailNotificationSender(),
+                                   slow_step_seconds=slow_step_seconds), keys)
 
-    return create_app([R7, R8], unit_of_work, stats, AvailabilityCache(InMemoryKeyValueStore())), store
+    app = create_app(rooms, unit_of_work, stats, AvailabilityCache(InMemoryKeyValueStore()))
+    return app, store
 
 
 def new_client() -> TestClient:
