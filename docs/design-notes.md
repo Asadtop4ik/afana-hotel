@@ -410,3 +410,14 @@ instance; today adds ADR-005 beside it.
   R7 12-14 Jun and waits for the store. Before the change: `OperationalError: (psycopg.errors.DeadlockDetected) deadlock detected`
   after 1.03 s. After it: `OverlapRejected: R7 already has a confirmed reservation for these nights.` after 1.04 s - the 409 the
   guest should get.
+
+## Step 5 · The same key, a different request
+- On a collision the stored `request_hash` is compared with this request's: the same → the stored booking (Step 4); different →
+  `422 IdempotencyKeyReused` "This key was used for a different request." Nothing is booked under a reused key.
+- Test `test_the_same_key_for_a_different_room_is_refused_with_422`: k-7f3a for R7, then k-7f3a for R8 → 422 with the problem body,
+  1 reservation. `Ran 21 tests ... OK`, `Contracts: 3 kept, 0 broken.`
+- Against PostgreSQL: `k-7f3a` (stored for Maya R7, R101) sent with Maya R8 → `HTTP/1.1 422 Unprocessable Content`,
+  `content-type: application/problem+json`, `{"title":"IdempotencyKeyReused","status":422,"detail":"This key was used for a different request."}`;
+  still two reservations (R101, R102), and the key still names R101.
+- docs/openapi.yaml 1.3.0: the optional `Idempotency-Key` header and the `422` on POST /reservations; `IdempotencyKeyReused`
+  added to the Problem title enum (GET /openapi.yaml serves it).

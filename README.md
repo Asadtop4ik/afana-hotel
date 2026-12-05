@@ -49,7 +49,7 @@ docs/
   adr-001-modular-monolith.md  ADR-001: one app with four modules and architecture checks
   l04-notes.md               the three answers from L04 (peak load, why a server and a database, request path)
   capacity.md                capacity estimate: 5 assumptions, 5 results, answered by P08's measurements
-  openapi.yaml               the API contract 1.2.0: 3 operations + GET /stats (4 cache + 4 notification counters), 5 error titles
+  openapi.yaml               the API contract 1.3.0: 3 operations + GET /stats (4 cache + 4 notification counters), 6 error titles; Idempotency-Key on POST
   cache-experiment.md        P08: measurements without/with the cache, the stale result, after invalidation, the hot key
   adr-002-cache-availability.md  ADR-002: cache-aside in Redis for the search only, TTL 30 s + version
   interleaving.md            P09: the race trace (write skew) and the four repairs with what each cost

@@ -230,3 +230,17 @@ class SafeRetryTests(unittest.TestCase):
         self.assertEqual(201, retry.status_code)
         self.assertEqual(first.content, retry.content)
         self.assertEqual(1, store.count(), "the retry did not book again")
+
+    def test_the_same_key_for_a_different_room_is_refused_with_422(self) -> None:
+        app, store = new_app()
+        client = TestClient(app)
+
+        first = self._book(client, "k-7f3a", MAYA)
+        reused = self._book(client, "k-7f3a", {**MAYA, "room": "R8"})
+
+        self.assertEqual(201, first.status_code)
+        self.assertEqual(422, reused.status_code)
+        self.assertEqual("application/problem+json", reused.headers["content-type"])
+        self.assertEqual('{"title":"IdempotencyKeyReused","status":422,'
+                         '"detail":"This key was used for a different request."}', reused.text)
+        self.assertEqual(1, store.count(), "the reused key booked nothing")
