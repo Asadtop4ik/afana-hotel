@@ -167,3 +167,10 @@ Broken on purpose: expected 201 instead of 409 for Omar → `FAIL: test_booking_
 - Tried once against the database inside a session that was rolled back: count 0, no overlap → save R101 → count 1, overlap True,
   count_confirmed 1 → find R101 Confirmed, cancel True → find R999 None; after the rollback the table is empty again.
 - Checks: `Ran 12 tests ... OK` and `Contracts: 3 kept, 0 broken.` - the new classes are internal code, only main.py will name them.
+
+## After
+- Checks: `python -m unittest -v` → `Ran 12 tests ... OK` (8 behaviour + 4 API) and `lint-imports` → `Analyzed 13 files, 14 dependencies`, `Contracts: 3 kept, 0 broken.`: 15 green. `--demo` prints the same nine P06 lines; `--race` still double-books (`Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`), as intended until P09.
+- The seven answers: against PostgreSQL, from an empty database, all seven requests in docs/api-check.md answered exactly as the contract's examples (200, 201 R101, 409 Unavailable, 400 InvalidDates, 200 only R8, 204, 404 NotFound).
+- The restart check: Maya booked again (201 R102), the app was stopped and started, the search still showed only R8; the table holds `R101 Cancelled` and `R102 Confirmed`.
+
+PostgreSQL is left running (`afana-hotel-db-1`, host port 15432, volume `afana-hotel_hotel-data`) without `down -v`, so P08 starts from this data.
