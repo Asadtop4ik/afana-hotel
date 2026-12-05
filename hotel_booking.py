@@ -64,8 +64,19 @@ class Reservation:
         return True
 
 
-# Keeps reservations in a list. A later practice replaces it with a database.
-class ReservationStore:
+class ReservationStore(Protocol):
+    """What BookingService needs from storage. Today a list in memory; from P07 a database."""
+
+    def count(self) -> int: ...
+    def has_overlap(self, room: Room, stay: DateRange) -> bool: ...
+    def save(self, reservation: Reservation) -> None: ...
+    def find(self, reservation_id: str) -> Reservation | None: ...
+    def count_confirmed(self, room: Room, stay: DateRange) -> int: ...
+
+
+class InMemoryReservationStore:
+    """Keeps reservations in a list. P07 adds a PostgreSQL store with the same methods."""
+
     def __init__(self) -> None:
         self._rows: list[Reservation] = []
 
@@ -154,7 +165,7 @@ def names(rooms: list[Room]) -> str:
 
 
 def run_demo() -> None:
-    store = ReservationStore()
+    store = InMemoryReservationStore()
     email = EmailNotificationSender()
     service = BookingService([R7, R8], store, email)
 
@@ -170,7 +181,7 @@ def run_demo() -> None:
 
 
 def run_race() -> None:
-    store = ReservationStore()
+    store = InMemoryReservationStore()
     # Each request now spends half a second between checking and saving.
     service = BookingService([R7, R8], store, EmailNotificationSender(), slow_step_seconds=0.5)
     stay = nov(12, 14)
