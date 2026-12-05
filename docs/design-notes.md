@@ -115,3 +115,13 @@ Run after the last move (four modules, wiring in `main.py`, the three border che
 Before and After match: the refactoring changed where the code lives and what each module may import, not what the app does.
 
 # P07 design notes
+
+## PostgreSQL in Docker
+`docker compose up -d` started `afana-hotel-db-1` (postgres:18). Port 5432 was already taken on this laptop by a local
+PostgreSQL, so docker-compose.yml publishes the container on **15432** (`"15432:5432"`) and the app reads
+`HOTEL_DB_PORT=15432`, as the lesson's "port already taken" note says.
+- `docker compose ps` → `afana-hotel-db-1 ... Up ... 0.0.0.0:15432->5432/tcp`
+- `docker compose exec db psql -U hotel -d hotel -c "SELECT * FROM rooms;"` → `R7 | Standard`, `R8 | Deluxe`, `(2 rows)`
+- The database keeps two rules by itself: a second `R101` → `duplicate key value violates unique constraint "reservations_pkey"`;
+  a 15–15 Nov stay → `violates check constraint "reservations_check"` (tried inside a rolled-back transaction, table still empty).
+  The booking rule (no overlapping Confirmed stays) is still BookingService's job until P09.
