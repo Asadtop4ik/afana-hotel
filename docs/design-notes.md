@@ -467,3 +467,16 @@ Read replica and read-your-writes. Starting point: the P11 project, `python -m u
 `lint-imports` → `Contracts: 3 kept, 0 broken.` (26 green checks). ADR-005's Consequences re-read: every write and
 every check inside a write (P09's pre-check, P11's key) stays on one PostgreSQL in one transaction - P12 moves only
 the reads that may be a moment old.
+
+## Step 1 · Add the replica
+- docker-compose.yml: a `replica` service (postgres:18, `pg_basebackup -R -X stream -S replica` on its first start, then
+  `exec postgres`) on host port **5433** (the lesson's port; it is free on this laptop, unlike 5432/6379), and `db` started with
+  `-c hba_file=/etc/postgresql/pg_hba.conf -c max_slot_wal_keep_size=1GB`. db/pg_hba.conf (new): local trust, host scram-sha-256,
+  and `host replication hotel all scram-sha-256` for the stream. db/init.sql ends with `pg_create_physical_replication_slot('replica')`.
+- `docker compose down -v` (the P11 data, R101-R107, is gone: init.sql must run again to create the slot), then `up -d --wait`.
+- The three checks, as printed here:
+  `pg_stat_replication` on db → `172.20.0.4 | streaming | async`; `SELECT pg_is_in_recovery()` on the replica → `t`;
+  `INSERT INTO rooms VALUES ('R9','Suite')` on the replica → `ERROR:  cannot execute INSERT in a read-only transaction`.
+- `docker compose logs replica`: three `Connection refused` / `waiting for db...` lines while db was still running init.sql, then
+  `LOG:  started streaming WAL from primary at 0/3000000 on timeline 1`.
+- Checks unchanged: 23 tests OK, 3 contracts kept.
