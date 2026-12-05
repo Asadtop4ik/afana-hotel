@@ -14,6 +14,18 @@ class ReservationStore(Protocol):
 
     def count(self) -> int: ...
     def has_overlap(self, room: Room, stay: DateRange) -> bool: ...
+
+    def next_reservation_id(self) -> str:
+        """The id for the next reservation.
+
+        The store owns this, because only the store can hand out an id that no other request can
+        also be given. Counting the rows and adding one cannot: two requests that count before
+        either has saved both get R101, and the second INSERT then fails on the primary key instead
+        of on the booking rule. PostgreSQL answers from a sequence; the list store counts, which is
+        safe there because it holds a lock.
+        """
+        ...
+
     def save(self, reservation: Reservation) -> None: ...
     def find(self, reservation_id: str) -> Reservation | None: ...
     def count_confirmed(self, room: Room, stay: DateRange) -> int: ...
@@ -48,9 +60,9 @@ class BookingService:
         if self.store.has_overlap(room, stay):
             return BookingResult("Unavailable")
 
-        time.sleep(self.slow_step_seconds)  # 0 normally; the race demo makes this step slow
+        time.sleep(self.slow_step_seconds)  # 0 normally; the race tool makes this step slow
 
-        reservation = Reservation(f"R{101 + self.store.count()}", guest, room, stay)
+        reservation = Reservation(self.store.next_reservation_id(), guest, room, stay)
         self.store.save(reservation)
         try:
             # Notifications gets its own message: the five fields it needs, not the Reservation.

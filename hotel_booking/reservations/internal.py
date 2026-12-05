@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import threading
 from datetime import date
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from hotel_booking.reservations.domain import DateRange, Guest, Reservation
@@ -14,12 +15,17 @@ class InMemoryReservationStore:
 
     def __init__(self) -> None:
         self._rows: list[Reservation] = []
+        self._lock = threading.Lock()
 
     def count(self) -> int:
         return len(self._rows)
 
     def has_overlap(self, room: Room, stay: DateRange) -> bool:
         return any(row.blocks(room, stay) for row in self._rows)
+
+    def next_reservation_id(self) -> str:
+        with self._lock:
+            return f"R{101 + len(self._rows)}"
 
     def save(self, reservation: Reservation) -> None:
         self._rows.append(reservation)
@@ -61,6 +67,11 @@ class PostgresReservationStore:
 
     def has_overlap(self, room: Room, stay: DateRange) -> bool:
         return self._session.scalar(select(exists(self._confirmed(room, stay))))
+
+    def next_reservation_id(self) -> str:
+        # nextval never hands the same number to two callers, and it does not wait for, or roll
+        # back with, the transaction that asked for it. That is exactly what an id needs.
+        return f"R{self._session.scalar(text("SELECT nextval('reservation_ids')"))}"
 
     def save(self, reservation: Reservation) -> None:
         row = ReservationRow(id=reservation.id, guest_name=reservation.guest.name, guest_email=reservation.guest.email,
