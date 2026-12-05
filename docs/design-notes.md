@@ -105,3 +105,11 @@ but `lint-imports` exited with 1 — `Reservations uses only the public contract
 `hotel_booking.reservations is not allowed to import hotel_booking.notifications.internal:
 hotel_booking.reservations.booking -> hotel_booking.notifications.internal (l.8)`, `Contracts: 2 kept, 1 broken.`
 Removed the line: `Contracts: 3 kept, 0 broken.` again, tests 8 OK.
+
+## After
+Run after the last move (four modules, wiring in `main.py`, the three border checks):
+- Tests: `python -m unittest -v` → `Ran 8 tests ... OK` (the same 8 test methods; only the imports and the fake sender, which now receives a `Confirmation`, changed), plus `lint-imports` → `Contracts: 3 kept, 0 broken.` — 11 green checks.
+- Demo: `python3 main.py` → the **same** nine lines as in Before (`diff` against the output saved in Step 1 shows no difference), from `Free rooms 12-14 Nov: R7, R8` to `Confirmation emails sent: 2`.
+- Race: `python3 main.py --race` → **still double-booked**, as intended: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! ...` (3 runs, 0.66–0.67 s, identical to Before). P09 fixes it.
+
+Before and After match: the refactoring changed where the code lives and what each module may import, not what the app does.
