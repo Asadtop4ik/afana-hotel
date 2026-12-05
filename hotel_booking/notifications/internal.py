@@ -79,6 +79,15 @@ class QueuedNotificationSender:
         with self._lock:
             return NotificationCounts(self._accepted, self._rejected, self._completed, self._queue.qsize())
 
+    def close(self, drain: bool = True) -> None:
+        """Stop the workers. With drain=True the queue is emptied first, so a clean shutdown owes
+        nobody an email; without it, whatever is still queued dies with the process."""
+        if drain:
+            self._queue.join()
+        self._stopping.set()
+        for worker in self._workers:
+            worker.join(timeout=5)
+
     def _drain(self) -> None:
         while not self._stopping.is_set():
             try:
