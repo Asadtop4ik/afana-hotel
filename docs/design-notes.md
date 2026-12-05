@@ -222,3 +222,6 @@ Containers left running: `afana-hotel-db-1` (PostgreSQL 18, host port 15432, vol
 - P08 checks before touching anything: `Ran 14 tests ... OK` and `Contracts: 3 kept, 0 broken.` = 17 green.
 - There is no docs/l05-notes.md in this repo (L05 notes were not part of the practices committed here). The repair this practice keeps is the one the lesson builds in Step 7: the exclusion constraint.
 - Why the app is still wrong: every one of the 17 checks sends one request at a time. `BookingService.reserve` checks for a clash and then saves; two requests can both check before either saves.
+
+## Step 1 · Reproduce the double booking
+- 1.1 The id sequence: `CREATE SEQUENCE reservation_ids START 101;` added to db/init.sql (after the reservations table) and run in the running database, followed by `SELECT setval('reservation_ids', GREATEST(101, (SELECT count(*) FROM reservations) + 101), false);` → `103` (P08 left two rows, R101 and R102, so the next id would be R103). Why: ids were "R" + the row count, so two requests that count before either saves both get R101 and the second INSERT fails on the primary key - a second race hiding the one this practice is about.
