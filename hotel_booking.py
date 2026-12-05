@@ -122,10 +122,13 @@ class BookingResult:
 
 
 class BookingService:
-    def __init__(self, rooms: list[Room], store: ReservationStore, email: EmailNotificationSender, slow_step_seconds: float = 0) -> None:
+    """Depends only on the two protocols; the entry point decides which store and sender to use."""
+
+    def __init__(self, rooms: list[Room], store: ReservationStore, notifications: NotificationSender,
+                 slow_step_seconds: float = 0) -> None:
         self.rooms = rooms
         self.store = store
-        self.email = email
+        self.notifications = notifications
         self.slow_step_seconds = slow_step_seconds
 
     def find_free_rooms(self, stay: DateRange) -> list[Room]:
@@ -141,7 +144,7 @@ class BookingService:
 
         reservation = Reservation(f"R{101 + self.store.count()}", guest, room, stay)
         self.store.save(reservation)
-        self.email.send_confirmation(reservation)
+        self.notifications.send_confirmation(reservation)
         return BookingResult("Accepted", reservation.id)
 
     def cancel(self, reservation_id: str) -> bool:
