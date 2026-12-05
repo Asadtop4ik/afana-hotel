@@ -1,11 +1,5 @@
-"""Hotel booking app after P04: the P03 app split into modules, with its dependencies behind protocols."""
-from hotel_booking.booking import BookingResult, BookingService
-from hotel_booking.domain import DateRange, Guest, Reservation, ReservationStatus, Room
-from hotel_booking.notifications import EmailNotificationSender, NotificationSender, SmsNotificationSender
-from hotel_booking.stores import InMemoryReservationStore, ReservationStore
+"""Hotel booking app after P06: a modular monolith with four modules - rooms, reservations, payments, notifications.
 
-__all__ = [
-    "BookingResult", "BookingService", "DateRange", "EmailNotificationSender", "Guest",
-    "InMemoryReservationStore", "NotificationSender", "Reservation", "ReservationStatus",
-    "ReservationStore", "Room", "SmsNotificationSender",
-]
+Each module is a package: its __init__.py is the public contract other modules may use,
+its internal.py is the internal code that only the module itself, main.py (the wiring) and the tests may name.
+"""

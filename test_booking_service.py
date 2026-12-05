@@ -5,7 +5,10 @@ Run them from the hotel-booking folder:  python -m unittest -v
 import unittest
 from datetime import date
 
-from hotel_booking import BookingService, DateRange, Guest, InMemoryReservationStore, Room, SmsNotificationSender
+from hotel_booking.booking import BookingService
+from hotel_booking.domain import DateRange, Guest, Room
+from hotel_booking.notifications import SmsNotificationSender
+from hotel_booking.stores import InMemoryReservationStore
 
 R7 = Room("R7", "Standard")
 R8 = Room("R8", "Deluxe")
