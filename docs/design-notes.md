@@ -60,3 +60,9 @@ Run after the last refactoring move (P03 output saved from `python3 hotel_bookin
 - Race: `python3 main.py --race` → **still double-booked**, as intended: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! Both requests checked before either one saved.` (3 runs, ≈ 0.66 s each, identical to P03). P09 fixes it.
 
 # P06 design notes
+
+## Before
+Run before any code moved (end of P04/P05 code, `git` tag `p05-done`):
+- Tests: `python3 -m unittest -v` → `Ran 8 tests ... OK` — all 8 green.
+- Demo: `python3 main.py` → the nine lines from `Free rooms 12-14 Nov: R7, R8` through `Maya books R7 12-14 Nov: Accepted R101`, `Omar books R7 13-15 Nov: Unavailable`, `Nora books R7 14-16 Nov: Accepted R102`, `Omar books R8 15-15 Nov: InvalidDates`, `Free rooms 12-14 Nov: R8`, `Maya cancels R101: True`, `Free rooms 12-14 Nov: R7, R8` to `Confirmation emails sent: 2`.
+- Race: `python3 main.py --race` → still double-booked: `Maya: Accepted R101`, `Omar: Accepted R102`, `Confirmed reservations for R7 on 12-14 Nov: 2`, `Double booking! Both requests checked before either one saved.` (≈ 0.67 s). P09 fixes it.
