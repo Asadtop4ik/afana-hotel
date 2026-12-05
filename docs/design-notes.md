@@ -341,3 +341,6 @@ what happens without one); it shares no mutable state with anything except the q
 - Rejected - **software transactional memory**: there is no shared state to compose; the only shared thing is the queue, and it is already thread-safe.
 - Kept - **a bounded queue with one worker and counted rejections**: one stage of work that nobody waits for and that needs a limit, so the simplest shape that has a limit is the right size.
 - What it still cannot do: survive the process dying - the queue is in memory, so `kill -9` loses every queued confirmation without a trace (the transactional outbox, P17).
+
+## Step 8 · ADR-004
+- docs/adr-004-notification-concurrency.md: Context (1.04 s per booking, the unbounded queue's 29 → 30,000), Decision (bound 10, 1 worker, refuse and count, four counters, drain), the six lines above moved into Decision and Alternatives considered (plus "no queue" and "unbounded queue"), Consequences with the two uncomfortable ones written down (19 of 30 guests got no email in the burst; `kill -9` lost 9 promised emails with no trace), When to revisit (outbox in P17, rejected above zero, a second background job).
