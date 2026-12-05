@@ -328,3 +328,16 @@ DOUBLE BOOKED: the room has two confirmed reservations for the same nights.
 ## Step 6 · Shutdown
 - `main.py`: `try: uvicorn.run(...) finally: notifications.close(drain=True)` plus what it owed. Ctrl+C after a burst: `Draining the notification queue: 8 to go` → `accepted=11  completed=11  queued=0`, `Nobody was owed an email.` (8.8 s to exit).
 - Without the drain: `accepted=10  completed=4  queued=6` - still balanced, and lost a moment later with the process. `kill -9`: 30 reservations in PostgreSQL, the queued confirmations gone with no trace. The fix is the transactional outbox (P17).
+
+## Step 7 · Choose a concurrency model
+The four questions, answered for the confirmation email: the request does not own it (it only causes it;
+the guest's answer is already decided); it has one stage (send one email); it needs a limit (the burst showed
+what happens without one); it shares no mutable state with anything except the queue itself.
+
+- Rejected - **actor per room**: the work is per booking, not per room, and serialising bookings per room in an actor would move the booking rule out of the database, which ADR-003 just put there.
+- Rejected - **reactive pipeline**: there is only one stage, so protocol-level backpressure across stages has nothing to connect.
+- Rejected - **fork-join**: nobody waits for this work, and it is not a part of the booking that has to be joined back.
+- Rejected - **structured concurrency**: this work must outlive the request that caused it, which is exactly what structured concurrency forbids.
+- Rejected - **software transactional memory**: there is no shared state to compose; the only shared thing is the queue, and it is already thread-safe.
+- Kept - **a bounded queue with one worker and counted rejections**: one stage of work that nobody waits for and that needs a limit, so the simplest shape that has a limit is the right size.
+- What it still cannot do: survive the process dying - the queue is in memory, so `kill -9` loses every queued confirmation without a trace (the transactional outbox, P17).
