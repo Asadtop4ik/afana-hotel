@@ -480,3 +480,9 @@ the reads that may be a moment old.
 - `docker compose logs replica`: three `Connection refused` / `waiting for db...` lines while db was still running init.sql, then
   `LOG:  started streaming WAL from primary at 0/3000000 on timeline 1`.
 - Checks unchanged: 23 tests OK, 3 contracts kept.
+
+## Step 2 · Measure how far behind
+- docs/replica-lag.md: quiet 2-13 ms and 0 bytes; straight after 200 000 rows replay_lag 54-159 ms (an old figure) while
+  bytes_behind was 17-30 MB; one second later 0 bytes. Three bursts timed until the replica had the last row: 161, 144, 169 ms.
+- Trust bytes_behind right after a large write. `now() - pg_last_xact_replay_timestamp()` on the replica would keep growing on
+  a quiet system while the replica is fully current, so it is not a lag figure either.
