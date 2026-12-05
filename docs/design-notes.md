@@ -460,3 +460,10 @@ instance; today adds ADR-005 beside it.
 - Database at the end: R101 Cancelled; R102 Omar R8 13-15 Nov, R103 Lina R7 20-22 Nov, R104/R105 Nora R8/R7 25-27 Nov,
   R106 Omar R8 28-30 Nov, R107 Maya R7 12-14 Nov all Confirmed; five keys (k-7f3a → R101, k-omar-r8 → R102, k-lina-r7 → R103,
   k-nora-r8-1 → R104, k-nora-r7-1 → R105).
+
+# P12 design notes
+
+Read replica and read-your-writes. Starting point: the P11 project, `python -m unittest` → `Ran 23 tests ... OK`,
+`lint-imports` → `Contracts: 3 kept, 0 broken.` (26 green checks). ADR-005's Consequences re-read: every write and
+every check inside a write (P09's pre-check, P11's key) stays on one PostgreSQL in one transaction - P12 moves only
+the reads that may be a moment old.
