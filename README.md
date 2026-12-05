@@ -6,21 +6,29 @@ The repository root is the lesson's `hotel-booking/` folder. Language: Python 3.
 ## Run
 
 ```
-python3 hotel_booking.py          # demo: search, book, refuse a clash, invalid dates, cancel
-python3 hotel_booking.py --race   # two guests book R7 at the same moment -> double booking (fixed in P09)
+python3 main.py              # demo: search, book, refuse a clash, invalid dates, cancel
+python3 main.py --race       # two guests book R7 at the same moment -> double booking (fixed in P09)
+python3 -m unittest -v       # 8 tests (test_booking_service.py)
 ```
 
 ## Layout
 
 ```
 docs/
-  requirements.md   requirements R1–R5 with checks, examples and proof lines
-  design-notes.md   short answers from each lesson step (incl. the race)
-  diagrams.drawio   5 UML pages: Use cases, Classes, Sequence - book,
-                    Sequence - cancel, Activity - book (open in app.diagrams.net)
-hotel_booking.py    version 1: one file, reservations kept in memory
+  requirements.md            requirements R1–R6 with checks and proof lines
+  design-notes.md            answers from each lesson step (P03 race, P04 refactoring, SOLID, proof)
+  diagrams.drawio            6 UML pages: Use cases, Classes, Sequence - book, Sequence - cancel,
+                             Activity - book, Classes - after (open in app.diagrams.net)
+hotel_booking/
+  domain.py                  DateRange, Guest, Room, ReservationStatus, Reservation
+  stores.py                  ReservationStore protocol + InMemoryReservationStore
+  notifications.py           NotificationSender protocol + Email/Sms senders (simulated)
+  booking.py                 BookingResult, BookingService (depends only on the two protocols)
+main.py                      composition root: picks the real store and sender, runs demo / race
+test_booking_service.py      characterization tests + R6 (failed message) + SMS sender
 ```
 
 ## Practices
 
 - P03 — from requirements to the first code: done (tag `p03-done`)
+- P04 — refactoring with SOLID, same behaviour, dependencies behind interfaces: done (tag `p04-done`)

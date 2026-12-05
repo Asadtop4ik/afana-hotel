@@ -44,3 +44,4 @@ Proof (one-off lookup after Maya's booking, store.find("R101")): R101: Maya, R7,
 ## R6 · Failed message
 If the confirmation cannot be sent, the booking stays saved and Accepted, and the failure is reported.
 Check: the mail server is down (FakeNotificationSender(fail=True)) and Maya books R7 for 12–14 November → Accepted R101, notification_failed = True, the store still holds 1 reservation.
+Proof: `python3 -m unittest -v` → test_a_failed_confirmation_keeps_the_booking ... ok (Accepted R101, notification_failed True, 1 reservation saved)
