@@ -25,3 +25,51 @@ The hotel's ubiquitous language: one meaning per word, and the name it has in ou
 | Confirmation message | The email or SMS telling the guest the booking is confirmed: "R101 is confirmed: room R7, 12–14 November" | NotificationSender.send_confirmation(reservation) |
 | Sent | The message reached the email or SMS provider | not in code yet |
 | Failed | The message could not be sent (provider down); it never changes the reservation (R6) | not in code yet (today only BookingResult.notification_failed reports it) |
+
+## Rooms
+
+Job: knows which rooms the hotel sells.
+
+| Word | Meaning here |
+|---|---|
+| Room | One room on sale, with its number, type, nightly price and service state: R8 is Deluxe |
+| Room type | Standard or Deluxe; it sets the nightly price |
+| Nightly price | What one night in the room costs; Deluxe costs more than Standard |
+| Out of service | The room is taken off sale (e.g. repairs) and is not offered to guests |
+
+## Reservations
+
+Job: decides whether a guest gets a room for some nights, and keeps every reservation.
+
+This is the core domain: correct bookings are the reason the hotel wants the app.
+
+| Word | Meaning here |
+|---|---|
+| Stay | Check-in to check-out, half-open: 12–14 Nov = the nights of the 12th and 13th |
+| Reservation | Guest + room number + stay + status, with an id such as R101 |
+| Confirmed | The room is promised to this guest for these nights |
+| Cancelled | The promise is withdrawn; the nights are free again |
+| Guest | The person the room is promised to: name and email (Maya, maya@example.com) |
+| Book | Ask for a room for a stay; the answer is Accepted with an id, Unavailable or InvalidDates |
+| Cancel | Withdraw a reservation by its id; it is kept as Cancelled |
+| Free rooms | Rooms with no Confirmed reservation sharing a night of the asked stay |
+
+## Payments
+
+Job: takes deposits and records whether they were paid.
+
+| Word | Meaning here |
+|---|---|
+| Deposit | 30% of the stay's price, taken when the guest books |
+| Paid | The deposit was taken successfully |
+| Declined | The payment provider refused the deposit |
+
+## Notifications
+
+Job: tells guests what happened, by email or SMS.
+
+| Word | Meaning here |
+|---|---|
+| Confirmation message | The email or SMS that tells the guest their booking is confirmed: "R101 is confirmed: room R7, 12–14 November" |
+| Sent | The message reached the email or SMS provider |
+| Failed | The message could not be sent; it is recorded, and the reservation does not change |
