@@ -486,3 +486,25 @@ the reads that may be a moment old.
   bytes_behind was 17-30 MB; one second later 0 bytes. Three bursts timed until the replica had the last row: 161, 144, 169 ms.
 - Trust bytes_behind right after a large write. `now() - pg_last_xact_replay_timestamp()` on the replica would keep growing on
   a quiet system while the replica is fully current, so it is not a lag figure either.
+
+## Step 3 · Read from the replica, and see the empty refresh
+- Test first: the test app got `replica_is_behind` (a second list store that never receives a write) and two tests.
+  `test_a_booking_can_be_read_back` passes (R101 → 200 with the booking, R999 → 404 NotFound);
+  `test_a_guest_sees_her_own_booking_while_the_replica_is_behind` fails as the lesson says:
+  `AssertionError: 200 != 404 : in Step 3 this is 404: the replica does not have it yet` (`Ran 25 tests ... FAILED (failures=1)`).
+- Code: `BookingService.find_reservation`, `hotel_booking/api_reads.py` (ReadFrom, ReadAnswer, ReadWork), `GET /reservations/{id}`
+  and the search's cache miss through `reads(ReadFrom.REPLICA, ...)` with a `Hotel-Read-From` header; main.py has a second engine on
+  `HOTEL_REPLICA_PORT` (5433) and `reads`/`read_on` (no transaction; OperationalError on the replica → ask the primary).
+- Live, against the real replica (replay paused with `SELECT pg_wal_replay_pause();` on the replica):
+  ```
+  POST /reservations  maya-r7.json      → HTTP/1.1 201 Created  {"id":"R101","status":"Confirmed","notificationFailed":false}
+  GET  /reservations/R101               → HTTP/1.1 404 Not Found, hotel-read-from: replica
+                                          {"title":"NotFound","status":404,"detail":"There is no reservation R101."}
+  SELECT pg_wal_replay_resume();
+  GET  /reservations/R101               → HTTP/1.1 200 OK, hotel-read-from: replica
+                                          {"id":"R101","room":"R7","checkIn":"2026-11-12","checkOut":"2026-11-14","status":"Confirmed"}
+  GET  /rooms/availability 12-14 Nov    → 200, hotel-read-from: replica, only R8 free (a cache miss read through the replica)
+  ```
+- **Why the refresh said 404 when the booking existed:** the booking was committed on the primary, but the refresh was answered by
+  the replica, which had not replayed that commit yet (its replay was paused) - "not found" was the truth about the replica's copy,
+  not about the hotel.
