@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from hotel_booking.domain import DateRange, Reservation, Room
+from hotel_booking.domain import DateRange, Reservation
+from hotel_booking.rooms import Room
 
 
 class ReservationStore(Protocol):

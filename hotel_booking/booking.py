@@ -3,8 +3,9 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from hotel_booking.domain import DateRange, Guest, Reservation, Room
+from hotel_booking.domain import DateRange, Guest, Reservation
 from hotel_booking.notifications import NotificationSender
+from hotel_booking.rooms import Room
 from hotel_booking.stores import ReservationStore
 
 
