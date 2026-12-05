@@ -174,3 +174,7 @@ Broken on purpose: expected 201 instead of 409 for Omar → `FAIL: test_booking_
 - The restart check: Maya booked again (201 R102), the app was stopped and started, the search still showed only R8; the table holds `R101 Cancelled` and `R102 Confirmed`.
 
 PostgreSQL is left running (`afana-hotel-db-1`, host port 15432, volume `afana-hotel_hotel-data`) without `down -v`, so P08 starts from this data.
+
+# P08 design notes
+
+Starting point: P07 green (`docker compose up -d`, `Ran 12 tests ... OK`, `Contracts: 3 kept, 0 broken.`). Today answers the two open lines of docs/capacity.md "To measure later": the p95 of 1,000 searches and the database queries per search.
