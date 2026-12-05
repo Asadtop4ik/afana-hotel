@@ -283,3 +283,15 @@ class SafeRetryTests(unittest.TestCase):
 
         self.assertEqual(3, attempts, "ends at 300, 700, 1200; at 1200 the 400 ms wait would pass 1000 ms")
         self.assertEqual(300, slept, "100 + 200, and then it stopped")
+
+    def test_two_different_keys_make_two_bookings(self) -> None:
+        """The mechanism must not stop ordinary bookings: two intentions, two keys, two reservations."""
+        app, store = new_app()
+        client = TestClient(app)
+
+        maya = self._book(client, "k-maya-r7", MAYA)
+        omar = self._book(client, "k-omar-r8", {**OMAR, "room": "R8"})
+
+        self.assertEqual('{"id":"R101","status":"Confirmed","notificationFailed":false}', maya.text)
+        self.assertEqual('{"id":"R102","status":"Confirmed","notificationFailed":false}', omar.text)
+        self.assertEqual(2, store.count())

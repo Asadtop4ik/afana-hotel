@@ -447,3 +447,16 @@ instance; today adds ADR-005 beside it.
   yet, the explicit transaction, one database only, the email still handed over before COMMIT, the constraint still needed) and
   Rejected (check for a matching booking, ask before retrying, key in its own transaction, 200/409 for a repeat, book anyway on a
   different body, retry without jitter or deadline).
+
+## Check
+- `python -m unittest` → `Ran 23 tests ... OK` (fourth new test: `test_two_different_keys_make_two_bookings` → R101 and R102),
+  `lint-imports` → `Contracts: 3 kept, 0 broken.`
+- `--demo` unchanged (`Confirmation emails sent: 2`), `--race` → `Only one guest has R7.`
+- Against PostgreSQL: two different keys → `201 R104`, `201 R105`; no header → `201 R106`, the same body again → `409` (P10's behaviour
+  for a client that sends no key); `tools/measure.py` → average 2.3 ms, p95 2.6 ms, `databaseQueries: 2` per 1,000 searches;
+  `HOTEL_SLOW_STEP=1` + `tools/race_http.py` (after cancelling R101) → Maya `201 R107`, Omar `409`, `CORRECT`.
+- What ADR-005 says about cancelled bookings, seen: after R101 was cancelled, the repeat of `k-7f3a` still answers
+  `201 {"id":"R101","status":"Confirmed",...}` - the key remembers the answer, not the current state.
+- Database at the end: R101 Cancelled; R102 Omar R8 13-15 Nov, R103 Lina R7 20-22 Nov, R104/R105 Nora R8/R7 25-27 Nov,
+  R106 Omar R8 28-30 Nov, R107 Maya R7 12-14 Nov all Confirmed; five keys (k-7f3a → R101, k-omar-r8 → R102, k-lina-r7 → R103,
+  k-nora-r8-1 → R104, k-nora-r7-1 → R105).
