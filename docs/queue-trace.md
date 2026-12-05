@@ -39,3 +39,29 @@ For comparison, the same burst with `HOTEL_EMAIL_SECONDS=0`: `Slowest booking: 2
 Thirty seconds to do about 0.3 seconds of work. Every guest waited a full second for a room that was
 already theirs: of the 1.03 s, the booking (three database questions: the pre-check, `nextval`, the INSERT)
 is a few milliseconds and the rest is the mail server.
+
+## With a queue in front of the sender
+
+`QueuedNotificationSender` wraps the same one-second `EmailNotificationSender`; a worker thread
+(`notifications-0`) sends the emails. `BookingService` did not change: it still calls
+`send_confirmation`, which now only puts the confirmation on the queue.
+
+One booking, in-process, same one-second sender:
+
+```
+queued sender, send_seconds=1: BookingService.reserve(Maya, R7, 1-2 December) -> Accepted in 0.12 ms
+  accepted=1 completed=0 queued=1 email.sent=0
+  1.2 s later: accepted=1 completed=1 queued=0 email.sent=1
+```
+
+Over HTTP (`HOTEL_EMAIL_SECONDS=1`, three bookings with curl, Maya R7 21-22, 22-23, 23-24 Dec):
+
+```
+{"id":"R166","status":"Confirmed","notificationFailed":false}  -> 201 in 0.040515s
+{"id":"R167","status":"Confirmed","notificationFailed":false}  -> 201 in 0.012528s
+{"id":"R168","status":"Confirmed","notificationFailed":false}  -> 201 in 0.011976s
+```
+
+1.040 s before, 12-40 ms now (the first request also opens the database connection). The email has not
+been sent when the guest gets the 201: it is on the queue, and the worker sends it a second later.
+The request time is HTTP and PostgreSQL, nothing to do with the email any more.
