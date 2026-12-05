@@ -33,3 +33,11 @@ Double booking! Both requests checked before either one saved.
 Not fixed today on purpose: a lock in the code would only help while the app runs as one process, and real hotels run several copies. P09 fixes it in the database.
 
 # P04 design notes
+
+## Refactoring
+A refactoring changes how the code is organised (names, files, which class depends on which) while everything the app does for a guest — every answer, id and printed line — stays exactly the same.
+
+Must stay the same:
+- The tests from Step 2: all 6 still pass after every move.
+- The demo output: the same nine lines as in P03.
+- The race demo: still “Double booking!” — refactoring does not fix bugs.
